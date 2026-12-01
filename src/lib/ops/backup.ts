@@ -38,6 +38,7 @@ import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { kv, kvRaw } from "@/lib/kv";
+import { pushList, readList } from "@/lib/kvList";
 import { deleteObject, getObjectBytes, isR2Configured, putObject, warmR2 } from "@/lib/r2";
 import { newId, parseJson, readHash, scanKeys } from "@/lib/ops/util";
 import { erasedUserIds } from "@/lib/dataGov/requests";
@@ -157,7 +158,7 @@ export async function dumpKeys(keys: string[]): Promise<SnapshotEntry[]> {
         let v: unknown;
         if (t === "string") v = await kvRaw.get(k);
         else if (t === "hash") v = await kvRaw.hgetall(k);
-        else if (t === "list") v = await kvRaw.lrange(k, 0, -1);
+        else if (t === "list") v = await readList(kvRaw, k);
         else if (t === "set") v = await kvRaw.smembers(k);
         else if (t === "zset") v = await kvRaw.zrange(k, 0, -1, { withScores: true });
         else return null;
@@ -187,7 +188,7 @@ async function writeEntry(e: SnapshotEntry, takenAt: number, now: number): Promi
     if (Object.keys(h).length) await kvRaw.hset(e.k, h);
   } else if (e.t === "list") {
     const l = e.v as unknown[];
-    if (l.length) await kvRaw.rpush(e.k, ...l);
+    if (l.length) await pushList(kvRaw, e.k, l);
   } else if (e.t === "set") {
     const s = e.v as unknown[];
     if (s.length) await kvRaw.sadd(e.k, s[0], ...s.slice(1));

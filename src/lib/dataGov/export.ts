@@ -24,6 +24,7 @@
 import { randomBytes } from "node:crypto";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
+import { readList } from "@/lib/kvList";
 import { isR2Configured, putObject, signGetUrl } from "@/lib/r2";
 import { eventStore } from "@/lib/eventStore";
 import { listGroupsForUser } from "@/lib/groupStore";
@@ -172,7 +173,7 @@ const SECTIONS: Section[] = [
       const rows: Record<string, unknown>[] = [];
       for (const key of await scanKeys("neo:attendance:*:events")) {
         const eventId = key.slice("neo:attendance:".length, -":events".length);
-        for (const raw of ((await kv.lrange(key, 0, -1)) ?? []) as unknown[]) {
+        for (const raw of await readList(kv, key)) {
           const e = parseJson<Record<string, unknown>>(raw);
           if (!e || e.userId !== uid) continue;
           rows.push({ eventId, at: iso(e.ts), action: e.action, role: e.role ?? null, source: e.source ?? null, nameShown: e.name ?? null });

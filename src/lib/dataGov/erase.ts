@@ -20,6 +20,7 @@
 import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
+import { readList } from "@/lib/kvList";
 import { eventStore } from "@/lib/eventStore";
 import { cancelMeetingJobs } from "@/lib/scheduler";
 import { adminRemoveMember, deleteGroup, listGroupsForUser, pendingKeyFor } from "@/lib/groupStore";
@@ -289,7 +290,7 @@ export const ERASE_STEPS: EraseStep[] = [
     run: async (p, dry) => {
       let n = 0;
       for (const k of await scanKeys("neo:attendance:*:events")) {
-        const raw = ((await kv.lrange(k, 0, -1)) ?? []) as unknown[];
+        const raw = await readList(kv, k);
         let changed = 0;
         const next = raw.map((r) => {
           const e = parseJson<Record<string, unknown>>(r);

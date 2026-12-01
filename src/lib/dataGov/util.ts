@@ -1,6 +1,7 @@
 // src/lib/dataGov/util.ts — small helpers shared by export, erase and purge.
 
 import { kv } from "@/lib/kv";
+import { pushList } from "@/lib/kvList";
 import { deleteObject, listAllObjects, type R2Object } from "@/lib/r2";
 
 /** Every key matching a glob, by SCAN (never KEYS). */
@@ -59,7 +60,7 @@ export async function deletePrefix(prefix: string): Promise<{ objects: number; b
 export async function rewriteList(key: string, items: unknown[]): Promise<void> {
   const ttl = Number(await kv.pttl(key));
   await kv.del(key);
-  if (items.length) await kv.rpush(key, ...items.map((x) => (typeof x === "string" ? x : JSON.stringify(x))));
+  if (items.length) await pushList(kv, key, items.map((x) => (typeof x === "string" ? x : JSON.stringify(x))));
   if (ttl > 0) await kv.pexpire(key, ttl);
 }
 
