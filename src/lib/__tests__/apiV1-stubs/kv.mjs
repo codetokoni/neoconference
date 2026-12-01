@@ -11,6 +11,17 @@ const expires = (globalThis.__kvExpires ??= new Map());
 // TTLs are kept only when a test asks (globalThis.__kvTtl = true); the older
 // tests were written against a store where nothing expires.
 const ttlOn = () => globalThis.__kvTtl === true;
+// Upstash refuses a request or reply over 10 MB. A test sets a small limit
+// (globalThis.__kvMaxBytes) to prove a caller reads and writes big lists in
+// pieces (src/lib/kvList.ts); unset, nothing is refused.
+function sizeLimit(v) {
+  const max = globalThis.__kvMaxBytes;
+  if (max) {
+    const n = JSON.stringify(v).length;
+    if (n > max) throw new Error(`ERR max request size exceeded. Limit: ${max} bytes, Actual: ${n} bytes.`);
+  }
+  return v;
+}
 function alive(k) {
   const at = expires.get(k);
   if (at != null && Date.now() >= at) {
@@ -78,9 +89,9 @@ const base = {
     store.set(k, o);
     return n;
   },
-  async rpush(k, ...vals) { const l = store.get(k) ?? []; for (const v of vals) l.push(structuredClone(v)); store.set(k, l); return l.length; },
+  async rpush(k, ...vals) { sizeLimit(vals); const l = store.get(k) ?? []; for (const v of vals) l.push(structuredClone(v)); store.set(k, l); return l.length; },
   async lpush(k, ...vals) { const l = store.get(k) ?? []; for (const v of vals) l.unshift(structuredClone(v)); store.set(k, l); return l.length; },
-  async lrange(k, start, end) { const l = store.get(k) ?? []; return l.slice(start, end === -1 ? undefined : end + 1).map(de); },
+  async lrange(k, start, end) { const l = store.get(k) ?? []; return sizeLimit(l.slice(start, end === -1 ? undefined : end + 1).map(de)); },
   // As Redis with count 0: remove every element equal to value.
   async lrem(k, _count, value) { const l = store.get(k) ?? []; const keep = l.filter((x) => JSON.stringify(x) !== JSON.stringify(value)); store.set(k, keep); return l.length - keep.length; },
   async ltrim(k, start, end) { const l = store.get(k) ?? []; store.set(k, l.slice(start, end === -1 ? undefined : end + 1)); return "OK"; },
@@ -226,6 +237,6 @@ export const kvRaw = {
   async get(k) { return alive(k) ? raw(store.get(k)) : null; },
   async hget(k, f) { const v = (store.get(k) ?? {})[f]; return v == null ? null : raw(v); },
   async hgetall(k) { const o = store.get(k); return o && Object.keys(o).length ? raw(o) : null; },
-  async lrange(k, start, end) { const l = store.get(k) ?? []; return raw(l.slice(start, end === -1 ? undefined : end + 1)); },
+  async lrange(k, start, end) { const l = store.get(k) ?? []; return sizeLimit(raw(l.slice(start, end === -1 ? undefined : end + 1))); },
   async smembers(k) { return raw([...(store.get(k) ?? [])]); },
 };

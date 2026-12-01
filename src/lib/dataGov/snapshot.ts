@@ -6,6 +6,7 @@
 // objects and JSON strings the stores write.
 
 import { kv } from "@/lib/kv";
+import { pushList, readList } from "@/lib/kvList";
 
 export type KvType = "string" | "hash" | "list" | "set" | "zset";
 
@@ -25,7 +26,7 @@ export async function snapshotKeys(keys: string[]): Promise<KeySnapshot[]> {
     let v: unknown;
     if (t === "string") v = await kv.get(k);
     else if (t === "hash") v = await kv.hgetall(k);
-    else if (t === "list") v = await kv.lrange(k, 0, -1);
+    else if (t === "list") v = await readList(kv, k);
     else if (t === "set") v = await kv.smembers(k);
     else if (t === "zset") v = await kv.zrange(k, 0, -1, { withScores: true });
     else continue;
@@ -53,7 +54,7 @@ export async function restoreKeys(snap: KeySnapshot[]): Promise<number> {
     } else if (s.t === "list") {
       const l = (s.v ?? []) as unknown[];
       // lrange order is head first; rpush keeps it.
-      if (l.length) await kv.rpush(s.k, ...l.map((x) => (typeof x === "string" ? x : JSON.stringify(x))));
+      if (l.length) await pushList(kv, s.k, l.map((x) => (typeof x === "string" ? x : JSON.stringify(x))));
     } else if (s.t === "set") {
       const m = (s.v ?? []) as unknown[];
       if (m.length) await kv.sadd(s.k, ...(m as [string, ...string[]]));

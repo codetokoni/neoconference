@@ -19,6 +19,7 @@
 // webhooks, tests, or a report generator.
 
 import { kv } from "@/lib/kv";
+import { readList } from "@/lib/kvList";
 import type { NeoEvent } from "@/types/event";
 import { cleanFullName, NAME_NOT_CAPTURED } from "@/lib/attendeeName";
 
@@ -138,7 +139,8 @@ async function afterJoin(eventId: string, userId: string, at: number): Promise<v
 export async function listAttendance(eventId: string): Promise<AttendanceEntry[]> {
   if (!isKvConfigured()) return memBucket(eventId).slice();
   try {
-    const raw = (await kv.lrange(attendanceKey(eventId), 0, -1)) as unknown[];
+    // In pieces: a big meeting's list is over Upstash's 10 MB reply limit (kvList.ts).
+    const raw = await readList(kv, attendanceKey(eventId));
     const out: AttendanceEntry[] = [];
     for (const r of raw) {
       try {
