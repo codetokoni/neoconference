@@ -36,6 +36,7 @@ import {
   canEnd,
   endsWhenRoomFinishes,
   goesLiveWhenRoomStarts,
+  stillAhead,
 } from '@/lib/meetingLifecycle';
 import { clearedForNewSession } from '@/lib/waitingRoom';
 import { egressOutcome, recordMediaEvent } from '@/lib/ops/media';
@@ -284,18 +285,24 @@ export async function POST(req: Request) {
         });
       }
       const endedAt = isoFromWebhookCreatedAt(event.createdAt);
-      await eventStore.update(ev.id, (prev) => ({
-        ...prev,
-        state: 'ended',
-        // Emptied, not ended by anyone: rejoining keeps roles and reopens it.
-        endedBy: 'room_empty' as const,
-        // This close's own time. Only a meeting in progress gets here, so a
-        // stored endedAt is left over from an earlier end — keeping it, as
-        // `prev.endedAt || endedAt` did, recorded a restarted meeting as
-        // ending hours before it did.
-        endedAt,
-        updatedAt: new Date().toISOString(),
-      }));
+      await eventStore.update(ev.id, (prev) =>
+        // An early run of a meeting whose time is still ahead: back to
+        // 'scheduled' for it (stillAhead).
+        stillAhead(prev, Date.now())
+          ? { ...prev, state: 'scheduled' as const, updatedAt: new Date().toISOString() }
+          : {
+              ...prev,
+              state: 'ended',
+              // Emptied, not ended by anyone: rejoining keeps roles and reopens it.
+              endedBy: 'room_empty' as const,
+              // This close's own time. Only a meeting in progress gets here, so a
+              // stored endedAt is left over from an earlier end — keeping it, as
+              // `prev.endedAt || endedAt` did, recorded a restarted meeting as
+              // ending hours before it did.
+              endedAt,
+              updatedAt: new Date().toISOString(),
+            }
+      );
       const startedMs = Date.parse(ev.startedAt || '');
       // Its attendance by church or group goes out a few minutes from now
       // (src/lib/attendanceGroups.ts). Never holds up the webhook's answer.
