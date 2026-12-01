@@ -253,6 +253,8 @@ async function resolveShortTarget(slug: string): Promise<string> {
         slug?: string;
         livekitRoom?: string;
         isPermanent?: boolean;
+        endedBy?: string;
+        endedAt?: string;
         tickets?: Array<{ active?: boolean }>;
       }>('neo:event:' + id);
       if (ev) {
