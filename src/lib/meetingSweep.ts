@@ -13,6 +13,7 @@ import { eventStore } from "@/lib/eventStore";
 import {
   sweepStaleMeetings,
   inferredEndedAt,
+  stillAhead,
   type SweepSummary,
 } from "@/lib/meetingLifecycle";
 
@@ -73,14 +74,20 @@ export async function runMeetingSweep(options?: {
       return (rooms || []).map((r) => r.name || "");
     },
     endMeeting: async (ev) => {
-      await eventStore.update(ev.id, (prev) => ({
-        ...prev,
-        state: "ended",
-        // The room is gone and nobody ended it: the same as it emptying.
-        endedBy: "room_empty" as const,
-        endedAt: inferredEndedAt(prev),
-        updatedAt: new Date().toISOString(),
-      }));
+      await eventStore.update(ev.id, (prev) =>
+        // An early run of a meeting whose time is still ahead: back to
+        // 'scheduled' for it (stillAhead).
+        stillAhead(prev, Date.now())
+          ? { ...prev, state: "scheduled" as const, updatedAt: new Date().toISOString() }
+          : {
+              ...prev,
+              state: "ended",
+              // The room is gone and nobody ended it: the same as it emptying.
+              endedBy: "room_empty" as const,
+              endedAt: inferredEndedAt(prev),
+              updatedAt: new Date().toISOString(),
+            }
+      );
     },
     graceMs: options?.graceMs,
     now: options?.now,

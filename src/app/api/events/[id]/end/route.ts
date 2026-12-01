@@ -12,7 +12,7 @@ import { RoomServiceClient } from "livekit-server-sdk";
 import { eventStore } from "@/lib/eventStore";
 import { authorize } from "@/lib/authz";
 import { verifyMeetingPassword } from "@/lib/eventPassword";
-import { canEnd, endNeedsPin } from "@/lib/meetingLifecycle";
+import { canEnd, endNeedsPin, stillAhead } from "@/lib/meetingLifecycle";
 import { activity } from "@/lib/activity";
 import { queueSession } from "@/lib/attendanceGroups";
 
@@ -62,15 +62,21 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   }
   // An always-open room is emptied, not ended: everyone is disconnected
   // below, and the room stays open for its owner to come back to as host.
+  // One ended before its set time is only an early run: it goes back to
+  // 'scheduled' for its time (stillAhead).
   const next = canEnd(ev)
-    ? await eventStore.update(ev.id, (prev) => ({
-        ...prev,
-        state: "ended",
-        // Ended on purpose: rejoiners come back as attendees (FRS §7.4).
-        endedBy: "host" as const,
-        endedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }))
+    ? await eventStore.update(ev.id, (prev) =>
+        stillAhead(prev, Date.now())
+          ? { ...prev, state: "scheduled" as const, updatedAt: new Date().toISOString() }
+          : {
+              ...prev,
+              state: "ended",
+              // Ended on purpose: rejoiners come back as attendees (FRS §7.4).
+              endedBy: "host" as const,
+              endedAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            }
+      )
     : ev;
 
   if (canEnd(ev)) {

@@ -87,6 +87,22 @@ export function goesLiveWhenRoomStarts(
   return Number.isNaN(at) || at - now <= EARLY_START_MS;
 }
 
+/**
+ * Whether a meeting's set time is still ahead, so ending it now does not end
+ * the meeting.
+ *
+ * FALA2026 was set for 2 Dec 2026 at 09:00 UTC and held a day early; a host
+ * ended that early run, and the meeting was 'ended' for good. Its link would
+ * have shown "This event has ended" to everyone arriving at the set time,
+ * and a host coming back would have rejoined as an attendee. Ending a run
+ * before the set time (the End button, the room closing, the sweep) now
+ * leaves it 'scheduled' for its time, its roles and link intact.
+ */
+export function stillAhead(ev: Pick<NeoEvent, "scheduledAt">, now: number): boolean {
+  const at = ev.scheduledAt ? Date.parse(ev.scheduledAt) : NaN;
+  return Number.isFinite(at) && at > now;
+}
+
 /** How long after a meeting emptied its link still opens the room. */
 export const REJOIN_WINDOW_MS = 3 * 60 * 60 * 1000;
 
