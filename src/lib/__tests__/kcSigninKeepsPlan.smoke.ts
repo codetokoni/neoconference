@@ -27,7 +27,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 const PAID = {
   plan: "business",
   metadata: {
-    planExpiresAt: Date.UTC(2026, 10, 25),
+    // A month ahead of whenever this runs: a fixed date (25 Nov 2026) expired the plan and broke the test.
+    planExpiresAt: Date.now() + 30 * 86_400_000,
     planId: "business",
     planVersion: 1,
     planLimits: { maxParticipants: 500 },

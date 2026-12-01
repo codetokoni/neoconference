@@ -1,6 +1,6 @@
 // src/app/e/[slug]/page.tsx
 // Public event landing. State machine:
-//   scheduled -> countdown card + (host) Start now
+//   scheduled -> the room (linkOpensRoom), unless paid: countdown + tickets
 //   waiting   -> waiting room (queue + admit)
 //   live      -> HLS player (if streamlab) or "Join live room" CTA
 //   ended     -> "thanks for watching"
@@ -12,7 +12,7 @@
 
 import { eventStore } from '@/lib/eventStore';
 import { toPublicView } from '@/types/event';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import OpenInAppButton from '@/components/OpenInAppButton';
@@ -22,6 +22,7 @@ import StartEventButton from '@/components/StartEventButton';
 import { getMeetingRole, getMeetingRoleByEmail } from '@/lib/meeting-roles';
 import { RANK } from '@/lib/permissions';
 import { eventReplayVideos, replayOpen } from '@/lib/replayRecordings';
+import { linkOpensRoom } from '@/lib/meetingLifecycle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,12 @@ export default async function EventResolverPage({
 }) {
   const ev = await eventStore.bySlug(params.slug);
   if (!ev) return notFound();
+  // A meeting that can be joined opens its room, not this page: the short
+  // link goes there (middleware, linkOpensRoom). Kept here for a live
+  // stream (this page plays it) and a ticket just paid for (its message).
+  if (linkOpensRoom(ev) && !ev.streamlab?.hlsUrl && !searchParams?.ticket) {
+    redirect('/' + ev.slug);
+  }
   const { userId } = await auth();
   const isOwner = !!userId && userId === ev.ownerUserId;
 
