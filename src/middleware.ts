@@ -3,6 +3,7 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server
 import { kv } from '@/lib/kv';
 import { markActive } from '@/lib/activity';
 import { RESERVED_SHORT_URL_SLUGS } from '@/lib/reservedSlugs';
+import { linkOpensRoom } from '@/lib/meetingLifecycle';
 import { BRAND, LEGACY_HOSTS, isOwnHost, legacyRedirect } from '@/lib/brand';
 import { platformGate } from '@/lib/platform/gate';
 import { SIGNED_OUT_MESSAGE, checkDevice } from '@/lib/deviceSessions';
@@ -252,18 +253,17 @@ async function resolveShortTarget(slug: string): Promise<string> {
         slug?: string;
         livekitRoom?: string;
         isPermanent?: boolean;
+        tickets?: Array<{ active?: boolean }>;
       }>('neo:event:' + id);
       if (ev) {
         const canonicalSlug = ev.slug || slug;
         const room = ev.livekitRoom || canonicalSlug;
-        // Permanent (personal) rooms bypass the state check — the whole
-        // point of the URL is that it's always joinable, no landing card
-        // dead-end for ended events. Regular events still route to /e/
-        // when scheduled/ended so the countdown / Restart affordance
-        // still appears where it makes sense.
-        if (ev.isPermanent) {
-          target = '/room/' + room + '?event=' + canonicalSlug;
-        } else if (ev.state === 'live' || ev.state === 'waiting') {
+        // Into the room when it can be joined: always for a permanent
+        // (personal) room, and for a meeting in progress or scheduled —
+        // the room holds people until the host arrives. The page /e/ is
+        // left for one that is over, or paid and not live yet
+        // (linkOpensRoom in lib/meetingLifecycle).
+        if (linkOpensRoom(ev)) {
           target = '/room/' + room + '?event=' + canonicalSlug;
         } else {
           target = '/e/' + canonicalSlug;

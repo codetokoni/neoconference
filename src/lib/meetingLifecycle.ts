@@ -88,6 +88,29 @@ export function goesLiveWhenRoomStarts(
 }
 
 /**
+ * Whether the meeting's link (/<slug> or /e/<slug>) opens the room itself
+ * rather than the meeting's page.
+ *
+ * A scheduled meeting used to open its page: the start time and nothing to
+ * press, with only hosts offered Start now. FALA2026 (1 Dec 2026) was under
+ * way a day before its set time, so it was still 'scheduled', and everyone
+ * clicking its link landed on that page instead of the meeting. The room
+ * already holds people until the host arrives (wait for host), so the link
+ * goes there whatever the time.
+ *
+ * The page stays for a meeting that is over (its thanks, Restart and
+ * recordings) and for a paid one not yet live (where tickets are bought).
+ */
+export function linkOpensRoom(
+  ev: { state?: string; isPermanent?: boolean; tickets?: Array<{ active?: boolean }> }
+): boolean {
+  if (ev.isPermanent) return true;
+  if (ev.state === "live" || ev.state === "waiting") return true;
+  if (ev.state !== "scheduled") return false;
+  return !(ev.tickets || []).some((t) => t.active);
+}
+
+/**
  * Whether the room emptying ends this meeting.
  *
  * A meeting in progress, as before. And one still marked 'scheduled' whose
