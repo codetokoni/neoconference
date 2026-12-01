@@ -8,9 +8,9 @@
 //     action = 'join' | 'leave'
 //     source = 'webhook' | 'beacon'  (both wired; either is sufficient)
 //
-// TTL: 90 days from the most recent append. Long enough to service post-
-// meeting reporting; short enough to keep KV usage bounded without a
-// scheduled cleanup job.
+// Kept 90 days. The list expires 90 days after its most recent append; a
+// meeting that keeps meeting renews that forever, so a daily job also cuts
+// rows older than 90 days from the front (src/lib/attendanceTrim.ts).
 //
 // The list is append-only and unsorted-by-caller — we always sort by ts
 // when building the report, since webhooks and beacons can race.
