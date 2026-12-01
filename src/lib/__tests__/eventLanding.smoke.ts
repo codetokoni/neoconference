@@ -61,6 +61,13 @@ async function main() {
   await make("ev_named", "named-link", { livekitRoom: "room-x" });
   await make("ev_paid", "paid-show", { tickets: [{ id: "t1", name: "Seat", priceCents: 500, currency: "usd", active: true }] });
   await make("ev_done", "done-meeting", { state: "ended", endedAt: now });
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  // Everyone dropped ten minutes ago: they are coming back.
+  await make("ev_emptied", "emptied-now", { state: "ended", endedBy: "room_empty", endedAt: ago(10) });
+  // Emptied five hours ago: that meeting is over.
+  await make("ev_emptied_old", "emptied-old", { state: "ended", endedBy: "room_empty", endedAt: ago(300) });
+  // Ended on purpose by a host, ten minutes ago.
+  await make("ev_ended_host", "ended-by-host", { state: "ended", endedBy: "host", endedAt: ago(10) });
   await make("ev_stream", "stream-show", { state: "live", streamlab: { hlsUrl: "https://cdn.test/live.m3u8" } });
 
   // Where /<slug> lands: the rewrite target, or null when the middleware leaves it.
@@ -102,7 +109,16 @@ async function main() {
     assert.match(await page("fala2026-1n6u", { ticket: "success" }), /Payment confirmed/);
   });
 
-  await t("the rule both places use", () => {
+  await t("a meeting that emptied minutes ago opens its room again; one emptied hours ago, or ended by a host, shows its page", async () => {
+    assert.equal(await short("emptied-now"), "/room/emptied-now?event=emptied-now");
+    assert.equal(await page("emptied-now"), "redirect /emptied-now");
+    assert.equal(await short("emptied-old"), "/e/emptied-old");
+    assert.match(await page("emptied-old"), /This event has ended/);
+    assert.equal(await short("ended-by-host"), "/e/ended-by-host");
+    assert.match(await page("ended-by-host"), /This event has ended/);
+  });
+
+  await t("the rule both places use", async () => {
     assert.equal(linkOpensRoom({ state: "scheduled" }), true);
     assert.equal(linkOpensRoom({ state: "live" }), true);
     assert.equal(linkOpensRoom({ state: "waiting" }), true);
@@ -111,6 +127,12 @@ async function main() {
     assert.equal(linkOpensRoom({ state: "archived" }), false);
     assert.equal(linkOpensRoom({ state: "scheduled", tickets: [{ active: false }] }), true, "no ticket on sale");
     assert.equal(linkOpensRoom({ state: "scheduled", tickets: [{ active: true }] }), false);
+    const { REJOIN_WINDOW_MS } = await import("../meetingLifecycle");
+    const t0 = Date.UTC(2026, 11, 1, 12);
+    const emptied = (msAgo: number) => ({ state: "ended", endedBy: "room_empty", endedAt: new Date(t0 - msAgo).toISOString() });
+    assert.equal(linkOpensRoom(emptied(REJOIN_WINDOW_MS - 1000), t0), true);
+    assert.equal(linkOpensRoom(emptied(REJOIN_WINDOW_MS + 1000), t0), false);
+    assert.equal(linkOpensRoom({ state: "ended", endedBy: "room_empty" }, t0), false, "no time recorded");
   });
 
   finished = true;

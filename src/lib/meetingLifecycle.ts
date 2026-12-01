@@ -87,6 +87,9 @@ export function goesLiveWhenRoomStarts(
   return Number.isNaN(at) || at - now <= EARLY_START_MS;
 }
 
+/** How long after a meeting emptied its link still opens the room. */
+export const REJOIN_WINDOW_MS = 3 * 60 * 60 * 1000;
+
 /**
  * Whether the meeting's link (/<slug> or /e/<slug>) opens the room itself
  * rather than the meeting's page.
@@ -98,14 +101,25 @@ export function goesLiveWhenRoomStarts(
  * already holds people until the host arrives (wait for host), so the link
  * goes there whatever the time.
  *
- * The page stays for a meeting that is over (its thanks, Restart and
+ * So does a meeting that closed only because everyone left (endedBy
+ * 'room_empty') in the last REJOIN_WINDOW_MS: joining reopens it with
+ * everyone's roles (see goesLiveWhenRoomStarts, rejoinDropsToAttendee), and
+ * a link that showed "This event has ended" turned back people who had
+ * dropped for a moment. Longer after, it is a meeting that is over.
+ *
+ * The page stays for a meeting someone ended (its thanks, Restart and
  * recordings) and for a paid one not yet live (where tickets are bought).
  */
 export function linkOpensRoom(
-  ev: { state?: string; isPermanent?: boolean; tickets?: Array<{ active?: boolean }> }
+  ev: { state?: string; isPermanent?: boolean; endedBy?: string; endedAt?: string; tickets?: Array<{ active?: boolean }> },
+  now = Date.now()
 ): boolean {
   if (ev.isPermanent) return true;
   if (ev.state === "live" || ev.state === "waiting") return true;
+  if (ev.state === "ended" && ev.endedBy === "room_empty") {
+    const at = Date.parse(ev.endedAt || "");
+    return Number.isFinite(at) && now - at < REJOIN_WINDOW_MS;
+  }
   if (ev.state !== "scheduled") return false;
   return !(ev.tickets || []).some((t) => t.active);
 }
