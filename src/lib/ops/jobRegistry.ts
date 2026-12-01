@@ -151,6 +151,17 @@ export const JOBS: JobDef[] = [
     load: () => import("@/app/api/cron/attendance-groups/route") as Promise<RouteModule>,
   }),
   routeJob({
+    name: "attendance-trim",
+    label: "Trim old attendance",
+    description: "Removes attendance rows older than 90 days from each meeting's list (src/lib/attendanceTrim.ts). A meeting that meets every week never lets its list expire, so without this it keeps every row it ever had. Runs an hour after the nightly backup.",
+    schedule: "30 4 * * *",
+    scheduleText: "Daily at 04:30 UTC",
+    retrySafe: true,
+    retryNote: "Only rows older than 90 days go; a second run finds none left to remove.",
+    route: "/api/cron/attendance-trim",
+    load: () => import("@/app/api/cron/attendance-trim/route") as Promise<RouteModule>,
+  }),
+  routeJob({
     name: "kc-name-backfill",
     label: "Fill in KingsChat names",
     description: "Reads the full name from KingsChat for accounts that signed in with KingsChat before names were kept, so attendance reports show it. Ran every 10 minutes until everyone with stored KingsChat tokens was named or tried (finished 21 Nov 2026); no longer scheduled. Run it by hand to pick up any account it missed.",

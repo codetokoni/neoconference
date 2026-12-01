@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/attendance-groups",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/attendance-trim",
+      "schedule": "30 4 * * *"
     }
   ]
 }
