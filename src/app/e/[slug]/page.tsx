@@ -16,6 +16,7 @@ import { notFound, redirect } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import OpenInAppButton from '@/components/OpenInAppButton';
+import LocalTime from '@/components/LocalTime';
 import TicketsList from './TicketsList';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import StartEventButton from '@/components/StartEventButton';
@@ -96,10 +97,7 @@ export default async function EventResolverPage({
           <section className="mt-7 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
             <div className="text-[10px] uppercase tracking-[0.22em] text-white/45">Starts</div>
             <div className="mt-1 text-lg text-white/90">
-              {new Date(v.scheduledAt).toLocaleString(undefined, {
-                weekday: 'short', month: 'short', day: 'numeric',
-                hour: 'numeric', minute: '2-digit',
-              })}
+              <LocalTime at={v.scheduledAt} />
             </div>
             <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
               <a

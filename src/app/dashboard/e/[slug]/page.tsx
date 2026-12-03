@@ -13,6 +13,7 @@ import { lastKnocks, stillWaiting } from "@/lib/waitingRoom";
 import { getMeetingParticipants } from "@/lib/meeting-roles";
 import EndEventButton from "./EndEventButton";
 import EnterMeetingButton from "@/components/EnterMeetingButton";
+import LocalTime from "@/components/LocalTime";
 import DeleteEventButton from "./DeleteEventButton";
 import RemoveRoleButton from "./RemoveRoleButton";
 import InviteSpeakers from "./InviteSpeakers";
@@ -34,11 +35,10 @@ import { hasAttendance } from "@/lib/groupAttendees";
 
 export const dynamic = "force-dynamic";
 
+// Drawn on the server, which runs on UTC: every time names its zone, and
+// shows in the reader's own once the page is in their browser.
 function fmt(iso?: string | number) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "—";
-  return d.toLocaleString();
+  return <LocalTime at={iso} />;
 }
 
 function StatePill({ state }: { state: string }) {
