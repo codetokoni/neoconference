@@ -239,8 +239,11 @@ class _MeetingStageState extends State<MeetingStage> {
 
     neoSheet(
       context,
+      // Scrolls: a host's More has a dozen rows, taller than many phones,
+      // and the last of them (Host controls) was cut off the bottom.
       builder: (sheetContext) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
@@ -317,11 +320,18 @@ class _MeetingStageState extends State<MeetingStage> {
               ListTile(
                 leading: Icon(actions.isRecording ? Icons.stop_circle_rounded : Icons.fiber_manual_record_rounded, color: Colors.redAccent),
                 title: Text(actions.isRecording ? 'Stop recording' : 'Record'),
-                subtitle: const Text('You were added to this meeting, so you can record it'),
+                subtitle: actions.recordingSubtitle == null ? null : Text(actions.recordingSubtitle!),
                 onTap: () {
                   Navigator.pop(sheetContext);
                   actions.toggleRecording!();
                 },
+              )
+            else if (actions.recordingNote != null)
+              ListTile(
+                enabled: false,
+                leading: const Icon(Icons.fiber_manual_record_rounded),
+                title: const Text('Record'),
+                subtitle: Text(actions.recordingNote!),
               ),
             if (actions.setCaptions != null)
               SwitchListTile(
@@ -416,6 +426,7 @@ class _MeetingStageState extends State<MeetingStage> {
             ],
             const SizedBox(height: NeoSpace.md),
           ],
+         ),
         ),
       ),
     );

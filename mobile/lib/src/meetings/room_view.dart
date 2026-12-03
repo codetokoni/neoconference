@@ -304,6 +304,8 @@ class RoomActions {
     this.setCaptions,
     this.toggleRecording,
     this.isRecording = false,
+    this.recordingNote,
+    this.recordingSubtitle,
     this.captionsOn = false,
     this.openDetails,
     this.invite,
@@ -360,10 +362,19 @@ class RoomActions {
   /// for someone who is not a host, who is only told whether they are on.
   final Future<void> Function(bool on)? setCaptions;
 
-  /// Record or stop, for someone added to the meeting by name who is not a
-  /// host (hosts record from Host controls); null otherwise.
+  /// Record or stop, in More, for anyone who may record: the owner, a Host,
+  /// a Moderator, or someone added to the meeting by name. Null when they
+  /// may not, or may but cannot now (see [recordingNote]).
   final Future<void> Function()? toggleRecording;
   final bool isRecording;
+
+  /// Why someone who may record cannot right now (the owner's plan, or a
+  /// recording already running from another device). The Record row shows
+  /// greyed out with this under it, rather than not at all.
+  final String? recordingNote;
+
+  /// The line under an offered Record row.
+  final String? recordingSubtitle;
 
   /// The meeting's live captions are on.
   final bool captionsOn;
