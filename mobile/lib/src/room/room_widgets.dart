@@ -477,6 +477,38 @@ class WaitingRoomSheet extends ConsumerWidget {
 
 /// Record, Stop, or why neither is offered.
 ///
+/// The Record row in More: whether it is offered, and what it says.
+///
+/// Hosts and Moderators could record only from More → Host controls, so a
+/// host looking in More (where someone added by name finds it) saw no
+/// Record at all. Now everyone who may record finds it in More. Someone who
+/// may but cannot now sees it greyed out with the reason, not nothing.
+({bool offered, String? note, String? subtitle}) recordEntry(RoomState state) {
+  final mayRecord = state.canManage || state.addedMayRecord;
+  if (!mayRecord) return (offered: false, note: null, subtitle: null);
+  // A recording started on another device cannot be stopped from here (the
+  // stop route needs its egress id), and Record would start a second one.
+  if (state.isRecording && !state.recordingHere) {
+    return (offered: false, note: 'Someone else is recording this meeting', subtitle: null);
+  }
+  if (!state.recordingAllowed && !state.isRecording) {
+    return (
+      offered: false,
+      note: "Recording is on the Pro plan and above, and this meeting's owner is not on one.",
+      subtitle: null,
+    );
+  }
+  return (
+    offered: true,
+    note: null,
+    subtitle: state.isRecording
+        ? null
+        : state.canManage
+            ? 'Saved to your recordings'
+            : 'You were added to this meeting, so you can record it',
+  );
+}
+
 /// Recording is on Pro and above (the meeting owner's plan). On another
 /// plan it is not offered — the server refuses it anyway — and the host is
 /// told why, unless a recording is already running, which is always shown.
