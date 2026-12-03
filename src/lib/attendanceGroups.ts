@@ -353,6 +353,31 @@ export function kcRefusal(res: { reason?: string; status?: number; body?: string
   return "The KingsChat message could not be sent";
 }
 
+/** A leader nothing reached: neither KingsChat nor email went. */
+const unreached = (l: LeaderSend) => !l.kc && !l.email;
+
+/**
+ * For the owner's notice: how many leaders got their list and, by name,
+ * which did not. Empty when the meeting's list names no leaders.
+ */
+export function leadersLine(leaders: LeaderSend[]): string {
+  if (!leaders.length) return "";
+  const missed = leaders.filter(unreached);
+  const reached = `Sent to ${leaders.length - missed.length} of ${leaders.length} ${leaders.length === 1 ? "leader" : "leaders"}.`;
+  if (!missed.length) return ` ${reached}`;
+  const names = missed.map((l) => l.group);
+  const shown = names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ");
+  return ` ${reached} Not reached: ${shown}. See why on the meeting's page.`;
+}
+
+/** For the owner's email: each leader something failed for, and why. */
+export function leaderReasons(leaders: LeaderSend[]): string {
+  const lines = leaders
+    .filter((l) => l.why)
+    .map((l) => `- ${l.group}${unreached(l) ? " (not reached)" : ` (reached by ${l.kc ? "KingsChat" : "email"})`}: ${l.why}.`);
+  return lines.length ? `\n\nLeaders:\n${lines.join("\n")}` : "";
+}
+
 /** Sends one session: the owner's link and each leader's. Once per session. */
 export async function sendSession(eventId: string, start: number, end: number, now = Date.now()): Promise<SentSession | null> {
   const ev = await eventStore.byId(eventId);
@@ -393,15 +418,16 @@ export async function sendSession(eventId: string, start: number, end: number, n
     sent.leaders.push(r);
   }
 
-  // The owner: every group, in the bell, as a push, and by email.
+  // The owner: every group, in the bell, as a push, and by email — and which
+  // leaders were not reached, so they hear it without opening the panel.
   const title = `Attendance by group: ${ev.name}`;
-  const body = `${s.attended} attended on ${when}. Spreadsheet with a tab per group.`;
+  const body = `${s.attended} attended on ${when}. Spreadsheet with a tab per group.${leadersLine(sent.leaders)}`;
   const url = `/dashboard/e/${encodeURIComponent(ev.slug)}#attendance-groups`;
   await addNotification(ev.ownerUserId, { type: "attendance", title, body, url }, now).catch(() => {});
   await sendPush(ev.ownerUserId, { type: "attendance", title, body, url, eventSlug: ev.slug }, { urgency: "normal", topic: topicFor(`attendance:${ev.id}`) }).catch(() => {});
   const ownerEmail = await senders.ownerEmail(ev.ownerUserId).catch(() => "");
   if (ownerEmail) {
-    await senders.mail(ownerEmail, title, `${body}\n\nDownload: ${downloadUrl(token)}\n\nEvery session is also on the meeting's page: ${siteOrigin()}${url}`).catch(() => ({ ok: false }));
+    await senders.mail(ownerEmail, title, `${body}\n\nDownload: ${downloadUrl(token)}${leaderReasons(sent.leaders)}\n\nEvery session is also on the meeting's page: ${siteOrigin()}${url}`).catch(() => ({ ok: false }));
   }
 
   await kv.lpush(sendsKey(eventId), JSON.stringify(sent));

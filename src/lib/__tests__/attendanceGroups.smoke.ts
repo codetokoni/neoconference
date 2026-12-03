@@ -373,6 +373,11 @@ async function main() {
       { group: "Refused", kc: false, email: false, why: "KingsChat refused the message (400, no reason given)" },
       { group: "Mailed", kc: false, email: false, why: "The email to mailed@example.com could not be sent" },
     ]);
+    // The owner hears it without opening the panel: who, and why.
+    let toOwner = sent.filter((x) => x.to === "region@example.com" && /Why not/.test(x.subject ?? "")).at(-1)!;
+    assert.match(toOwner.text, /Sent to 0 of 2 leaders\. Not reached: Refused, Mailed\. See why on the meeting's page\./);
+    assert.match(toOwner.text, /- Refused \(not reached\): KingsChat refused the message \(400, no reason given\)\./);
+    assert.match(toOwner.text, /- Mailed \(not reached\): The email to mailed@example\.com could not be sent\./);
     kcAnswer = { ok: false, reason: "send_failed", status: 403, body: "  not\n allowed " };
     mailOk = true;
     s = (await AG.sendSession("ev_why", end - 7_200_000, end))!;
@@ -380,6 +385,9 @@ async function main() {
       { group: "Refused", kc: false, email: false, why: "KingsChat refused the message (403: not allowed)" },
       { group: "Mailed", kc: false, email: true },
     ]);
+    toOwner = sent.filter((x) => x.to === "region@example.com" && /Why not/.test(x.subject ?? "")).at(-1)!;
+    assert.match(toOwner.text, /Sent to 1 of 2 leaders\. Not reached: Refused\. /);
+    assert.doesNotMatch(toOwner.text, /Mailed \(/, "a leader reached with nothing wrong is not listed");
     kcAnswer = { ok: false, reason: "sender_not_linked" };
     s = (await AG.sendSession("ev_why", end - 10_800_000, end))!;
     assert.match(s.leaders[0].why!, /sign-in has run out\. Sign in with KingsChat again$/);
@@ -390,6 +398,19 @@ async function main() {
     const panel = await json(await R.panel.GET(new Request("https://neolinguameet.com/api/events/ev_why/attendance-groups"), { params: Promise.resolve({ id: "ev_why" }) }));
     const shown = (panel.body.sends as Array<{ leaders: Array<{ why?: string }> }>).map((x) => x.leaders[0].why ?? "");
     assert.deepEqual(shown.slice(-1), ["KingsChat refused the message (400, no reason given)"], "the panel carries the reason");
+  });
+
+  await t("the owner's line: all reached says so, a long miss list is cut, no leaders says nothing, a reached leader with a problem is marked reached", () => {
+    const ok = (group: string) => ({ group, kc: true, email: false });
+    const miss = (group: string) => ({ group, kc: false, email: false, why: "x" });
+    assert.equal(AG.leadersLine([]), "");
+    assert.equal(AG.leadersLine([ok("A")]), " Sent to 1 of 1 leader.");
+    assert.equal(
+      AG.leadersLine(["A", "B", "C", "D", "E", "F", "G"].map(miss)),
+      " Sent to 0 of 7 leaders. Not reached: A, B, C, D, E and 2 more. See why on the meeting's page.",
+    );
+    assert.equal(AG.leaderReasons([ok("A")]), "");
+    assert.equal(AG.leaderReasons([{ group: "P", kc: false, email: true, why: "KingsChat cannot find them" }]), "\n\nLeaders:\n- P (reached by email): KingsChat cannot find them.");
   });
 
   await t("with no room start known, a session is never taken to have run more than a day", async () => {
