@@ -8,6 +8,7 @@ import Link from "next/link";
 import { eventStore } from "@/lib/eventStore";
 import { notFound } from "next/navigation";
 import { BRAND } from "@/lib/brand";
+import LocalTime from "@/components/LocalTime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 30;
@@ -22,11 +23,9 @@ function pickHls(ev: { recordings?: Array<{ kind: string; key: string; label?: s
   return null;
 }
 
+// Drawn on the server (UTC): the time names its zone (src/lib/localTime.ts).
 function fmt(iso?: string) {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return null;
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return <LocalTime at={iso} fallback="" />;
 }
 export default async function EmbedPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
