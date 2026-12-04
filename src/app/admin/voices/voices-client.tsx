@@ -25,6 +25,7 @@ type Data = {
   voices: Voice[];
   usage: { month: string; characters: number; dailyCapPerMeeting: number };
   languages: string[];
+  natural?: Record<string, { id: string; name: string } | null>;
 };
 type Found = { id: string; name: string; email: string };
 type Msg = { kind: "ok" | "err"; text: string } | null;
@@ -136,6 +137,26 @@ export default function VoicesClient() {
                 </span>
                 <span className="text-zinc-500">Swahili is not offered by Cartesia; it stays on the computer voice.</span>
               </div>
+            </Panel>
+
+            <Panel>
+              <h2 className="mb-1 text-sm font-semibold text-zinc-100">Natural voices</h2>
+              <p className="mb-3 text-xs text-zinc-400">
+                For speakers without a voice of their own, in meetings whose owner has &ldquo;Natural voice&rdquo; switched on
+                (Features). One of Cartesia&apos;s ready-made voices per language, picked the first time it is needed and kept.
+                Paid per character, like the voices below.
+              </p>
+              {Object.keys(d.natural ?? {}).length === 0 ? (
+                <p className="text-sm text-zinc-400">None used yet.</p>
+              ) : (
+                <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-zinc-300">
+                  {Object.entries(d.natural ?? {}).map(([lang, v]) => (
+                    <li key={lang}>
+                      <b className="text-zinc-100">{lang}</b>: {v ? v.name || v.id : "none offered"}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Panel>
 
             <Panel>

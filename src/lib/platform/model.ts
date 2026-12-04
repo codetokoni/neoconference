@@ -446,6 +446,10 @@ export const FEATURES = [
   // Off unless turned on, like the one above: Neo Translate (neotranslate.org)
   // translates the meeting owner's captions instead of DeepL while it is tried.
   { key: "neo_translate", label: "Neo Translate instead of DeepL (being tested)", catalog: false, enforcedAt: "Translating a caption (/api/translate), by the meeting owner" },
+  // Off unless turned on, like the two above: a ready-made Cartesia voice speaks
+  // the translation when the speaker has no cloned voice of their own. Paid
+  // per character, so an administrator turns it on.
+  { key: "natural_voice", label: "Natural voice for spoken translations (Cartesia, paid per character)", catalog: false, enforcedAt: "Speaking a translated sentence (/api/voice/speak), by the meeting owner" },
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number]["key"];
@@ -504,11 +508,12 @@ export function controlsWithDefaults(raw: unknown): FeatureControls {
 
 /**
  * Plan defaults for the features the plan catalog does not carry: on
- * everywhere, as before — except big-meeting receiving and Neo Translate,
- * which stay off until an administrator turns them on for a plan or an account.
+ * everywhere, as before — except big-meeting receiving, Neo Translate and the
+ * natural voice, which stay off until an administrator turns them on for a
+ * plan or an account.
  */
 export function builtInPlanDefault(f: FeatureKey, _plan: Plan): boolean {
-  return f !== "big_meeting_receiving" && f !== "neo_translate";
+  return f !== "big_meeting_receiving" && f !== "neo_translate" && f !== "natural_voice";
 }
 
 export type FeatureSource = "global" | "account" | "plan" | "plan_default" | "exempt";
