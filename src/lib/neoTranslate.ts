@@ -14,6 +14,11 @@
 // Allowance: 100,000 characters per 30 days, 60 requests a minute and 4 at
 // a time per key; so while it is tried, every call and every failure is
 // counted (neo:ops:neotranslate:*) to see what a meeting costs.
+//
+// When it cannot translate a caption, DeepL does (src/app/api/translate/
+// route.ts), and after "slow down", "down" or "wrong key" it is not asked
+// again for a while (pauseNeo): every server instance goes straight to DeepL
+// until the pause ends, rather than asking it once more for every caption.
 
 import { kv } from "@/lib/kv";
 import { dayKey, pushCapped, redact } from "@/lib/ops/util";
@@ -131,6 +136,66 @@ export async function recordNeoCall(r: NeoResult, info: { room: string; to: stri
       await kv.hincrby(key, `failed:${r.status}`, 1);
       await pushCapped(NEO_FAIL_KEY, { at: now, room: info.room.slice(0, 64), to: info.to, status: r.status, detail: redact(r.message) }, 50);
     }
+    await kv.expire(key, 40 * 24 * 60 * 60);
+  } catch (e) {
+    console.warn("[neo-translate] count failed", e instanceof Error ? e.message : e);
+  }
+}
+
+// How long Neo Translate is left alone after a failure that will not mend
+// by the next caption: its own Retry-After for "slow down" (within limits),
+// longer for a key it refuses, briefly when it is down.
+const PAUSE_KEY = "neo:neotranslate:pause";
+const PAUSE_MIN_MS = 5_000;
+const PAUSE_MAX_MS = 60 * 60_000;
+const PAUSE_READ_MS = 10_000;
+let pausedUntil = 0;
+let pauseReadAt = 0;
+
+/** Test hook: forget the pause this instance knows of. */
+export function __clearNeoPause(): void {
+  pausedUntil = 0;
+  pauseReadAt = 0;
+}
+
+/** How long a failure pauses Neo Translate, in ms; 0 for one that is about this caption only. */
+export function pauseFor(status: number, retryAfter: number | null): number {
+  if (status === 429) return Math.min(PAUSE_MAX_MS, Math.max(PAUSE_MIN_MS, (retryAfter ?? 60) * 1000));
+  if (status === 401 || status === 403) return 10 * 60_000;
+  if (status >= 500) return Math.min(PAUSE_MAX_MS, Math.max(PAUSE_MIN_MS, (retryAfter ?? 30) * 1000));
+  return 0;
+}
+
+/** Leave Neo Translate alone for `ms`, on every instance. Never throws. */
+export async function pauseNeo(ms: number, now = Date.now()): Promise<void> {
+  if (ms <= 0) return;
+  pausedUntil = Math.max(pausedUntil, now + ms);
+  try {
+    await kv.set(PAUSE_KEY, String(now + ms), { px: ms });
+  } catch {
+    // This instance still pauses.
+  }
+}
+
+/** Whether Neo Translate is being left alone now (asks the store at most every 10 s). */
+export async function neoPaused(now = Date.now()): Promise<boolean> {
+  if (now < pausedUntil) return true;
+  if (now - pauseReadAt < PAUSE_READ_MS) return false;
+  pauseReadAt = now;
+  try {
+    const until = Number(await kv.get(PAUSE_KEY));
+    if (Number.isFinite(until) && until > now) pausedUntil = until;
+  } catch {
+    // No store: ask Neo Translate.
+  }
+  return now < pausedUntil;
+}
+
+/** Count DeepL stepping in for Neo Translate, by what Neo Translate answered. Never throws. */
+export async function recordNeoFallback(neoStatus: number): Promise<void> {
+  try {
+    const key = dayHash(dayKey(Date.now()));
+    await kv.hincrby(key, `fallback:${neoStatus}`, 1);
     await kv.expire(key, 40 * 24 * 60 * 60);
   } catch (e) {
     console.warn("[neo-translate] count failed", e instanceof Error ? e.message : e);
