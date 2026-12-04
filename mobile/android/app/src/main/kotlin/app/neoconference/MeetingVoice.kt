@@ -2,10 +2,12 @@ package app.neoconference
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -21,8 +23,22 @@ import java.util.concurrent.ConcurrentHashMap
  * headset or Bluetooth), the same as the people it translates.
  *
  * The flutter_tts plugin cannot choose that usage, hence this.
+ *
+ * A sentence the server has in a human voice (the speaker's own, or a
+ * natural one) arrives as an MP3 and is played the same way: [play].
  */
 class MeetingVoice(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val callPath: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /** The clip playing now, its file, and who is waiting for it to end. */
+    private var player: MediaPlayer? = null
+    private var clipFile: File? = null
+    private var playing: MethodChannel.Result? = null
 
     private val pending = ConcurrentHashMap<String, MethodChannel.Result>()
     private var ready = false
@@ -39,12 +55,7 @@ class MeetingVoice(context: Context) {
     }
 
     init {
-        tts.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
+        tts.setAudioAttributes(callPath)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) {}
             override fun onDone(utteranceId: String) {
@@ -121,7 +132,53 @@ class MeetingVoice(context: Context) {
         if (ready || failed) go() else waiting.add(go)
     }
 
+    /** Plays an MP3 clip on the call's path; answers when it has played. */
+    fun play(bytes: ByteArray, result: MethodChannel.Result) {
+        finishClip("stopped", null)
+        if (bytes.isEmpty()) {
+            result.success(mapOf("status" to "error", "message" to "empty clip"))
+            return
+        }
+        try {
+            val file = File.createTempFile("neo-voice", ".mp3", appContext.cacheDir)
+            clipFile = file
+            file.writeBytes(bytes)
+            val p = MediaPlayer()
+            player = p
+            playing = result
+            p.setAudioAttributes(callPath)
+            p.setDataSource(file.absolutePath)
+            p.setOnPreparedListener { if (player === it) it.start() }
+            p.setOnCompletionListener { if (player === it) finishClip("done", null) }
+            p.setOnErrorListener { mp, what, extra ->
+                if (player === mp) finishClip("error", "player error $what/$extra")
+                true
+            }
+            p.prepareAsync()
+        } catch (e: Exception) {
+            val message = e.message ?: "could not play"
+            if (playing === result) {
+                finishClip("error", message)
+            } else {
+                // Failed before it was kept: tidy up, and answer here.
+                finishClip("stopped", null)
+                result.success(mapOf("status" to "error", "message" to message))
+            }
+        }
+    }
+
+    private fun finishClip(status: String, message: String?) {
+        val waiting = playing
+        playing = null
+        player?.let { runCatching { it.release() } }
+        player = null
+        clipFile?.delete()
+        clipFile = null
+        waiting?.success(if (message == null) mapOf("status" to status) else mapOf("status" to status, "message" to message))
+    }
+
     fun stop() {
+        finishClip("stopped", null)
         tts.stop()
         val left = pending.keys.toList()
         left.forEach { pending.remove(it)?.success(mapOf("status" to "stopped")) }

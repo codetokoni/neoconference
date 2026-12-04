@@ -107,6 +107,26 @@ class ApiClient {
     );
   }
 
+  /// A POST answered with bytes rather than JSON (a spoken sentence from
+  /// /api/voice/speak): its status, why there are none (X-Voice-Status), and
+  /// the bytes. Never throws on a refusal; the caller decides what it means.
+  Future<({int status, String? why, Uint8List bytes})> postForAudio(String path, Object body) async {
+    final uri = Uri.parse('${Config.site}$path');
+    Future<http.Response> send(String? jwt) => _http.post(
+          uri,
+          headers: {..._headersWith(jwt)..remove('accept'), 'content-type': 'application/json'},
+          body: jsonEncode(body),
+        );
+    final jwt = await token();
+    var res = await send(jwt);
+    final renew = freshToken;
+    if (refusedSignIn(res) && jwt != null && renew != null) {
+      final again = await renew();
+      if (again != null && again != jwt) res = await send(again);
+    }
+    return (status: res.statusCode, why: res.headers['x-voice-status'], bytes: res.bodyBytes);
+  }
+
   /// Uploads one file as multipart form data, in a field named [field].
   Future<dynamic> postFile(
     String path, {

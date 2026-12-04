@@ -1738,6 +1738,7 @@ class RoomController extends StateNotifier<RoomState> {
     unawaited(_translate(
       text,
       target,
+      speaker: event.participant.identity,
       speak: shouldSpeakTranslation(
         speakOn: state.speakTranslations,
         micOn: state.micOn,
@@ -1746,7 +1747,7 @@ class RoomController extends StateNotifier<RoomState> {
     ));
   }
 
-  Future<void> _translate(String text, String target, {bool speak = false}) async {
+  Future<void> _translate(String text, String target, {bool speak = false, String? speaker}) async {
     try {
       final body = await api.post('/api/translate', {
         'text': text,
@@ -1761,7 +1762,7 @@ class RoomController extends StateNotifier<RoomState> {
         translatedCaption: translated,
         clearTranslationError: true,
       );
-      if (speak && !state.noVoiceForTranslation) _voice.speak(translated, target);
+      if (speak && !state.noVoiceForTranslation) _voice.speak(translated, target, speaker: speaker);
     } on ApiException catch (e) {
       if (_disposed) return;
       // 503 means the server has no DeepL key; that is a deployment fact
@@ -1844,7 +1845,12 @@ class RoomController extends StateNotifier<RoomState> {
   }
 
   /// Reads translations aloud; see [TranslationVoice].
-  late final TranslationVoice _voice = TranslationVoice(duck: (_) => _applyOriginalVolume());
+  late final TranslationVoice _voice = TranslationVoice(
+    duck: (_) => _applyOriginalVolume(),
+    // A sentence in the speaker's own voice, or a natural one where the
+    // meeting's owner has it (/api/voice/speak, as the web room plays).
+    clips: VoiceClips((body) => api.postForAudio('/api/voice/speak', {...body, 'room': slug})).fetch,
+  );
 
   /// How loud the meeting's own voices play: kept low (10%) the whole time
   /// a spoken translation is on, not only while a sentence is being read.

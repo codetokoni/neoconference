@@ -72,11 +72,17 @@ double originalVolumeFor({
 /// While it speaks, [duck] turns the meeting's own sound down (to 15%, as
 /// on the web) so the translation is heard over it; it is turned back up
 /// once nothing is left to say.
+///
+/// Where the server has the sentence in a human voice — the speaker's own
+/// cloned voice, or a natural one the meeting's owner has switched on —
+/// [clips] fetches it and it is played instead, on the same call path; the
+/// phone's own voice reads anything it has no clip for.
 class TranslationVoice {
-  TranslationVoice({required this.duck, MethodChannel? channel})
+  TranslationVoice({required this.duck, this.clips, MethodChannel? channel})
       : _channel = channel ?? const MethodChannel('app.neoconference/voice');
 
   final Future<void> Function(bool ducked) duck;
+  final VoiceClipFetch? clips;
   final MethodChannel _channel;
 
   Future<void> _chain = Future.value();
@@ -86,19 +92,36 @@ class TranslationVoice {
   /// How many have been spoken, for logs.
   int spoken = 0;
 
-  /// Queues [text] to be read in [languageCode].
-  void speak(String text, String languageCode) {
+  /// Of those, how many in a server-made (human) voice.
+  int voiced = 0;
+
+  /// Queues [text] to be read in [languageCode]; [speaker] (their meeting
+  /// identity) is whose words they are, for a voice of their own.
+  void speak(String text, String languageCode, {String? speaker}) {
     if (_disposed || text.trim().isEmpty) return;
+    // Asked for now, so it is ready by the time its turn comes.
+    final fetch = clips;
+    final clip = fetch != null && speaker != null && speaker.isNotEmpty
+        ? _quietly(() => fetch(text, languageCode, speaker))
+        : Future<Uint8List?>.value(null);
     _queued++;
-    _chain = _chain.then((_) => _say(text, languageCode)).catchError((Object e) {
+    _chain = _chain.then((_) => _say(text, languageCode, clip)).catchError((Object e) {
       debugPrint('[translation-voice] failed: $e');
     });
   }
 
-  Future<void> _say(String text, String languageCode) async {
+  Future<void> _say(String text, String languageCode, Future<Uint8List?> clip) async {
     try {
       if (_disposed) return;
       if (_queued == 1) await duck(true);
+      final bytes = await clip;
+      if (_disposed) return;
+      if (bytes != null && bytes.isNotEmpty && await _play(bytes)) {
+        spoken++;
+        voiced++;
+        debugPrint('[translation-voice] played a ${bytes.length}-byte clip in $languageCode (#$spoken, $voiced voiced)');
+        return;
+      }
       final result = await _channel.invokeMapMethod<String, dynamic>('speak', {
         'text': text,
         'language': speechLocale(languageCode),
@@ -116,6 +139,32 @@ class TranslationVoice {
       _queued--;
       if (_queued == 0 && !_disposed) await duck(false);
     }
+  }
+
+  /// The clip, or null when fetching it failed: the phone's voice reads it.
+  static Future<Uint8List?> _quietly(Future<Uint8List?> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (e) {
+      debugPrint('[translation-voice] no clip: $e');
+      return null;
+    }
+  }
+
+  /// Plays a clip on the call's audio path. True once it has played — or
+  /// was stopped, which must not then be read out again by the phone.
+  Future<bool> _play(Uint8List bytes) async {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>('play', {'bytes': bytes});
+      final status = result?['status'];
+      if (status == 'done' || status == 'stopped') return true;
+      debugPrint('[translation-voice] clip $status: ${result?['message']}');
+    } on MissingPluginException {
+      // No native player: the phone's voice reads it.
+    } on PlatformException catch (e) {
+      debugPrint('[translation-voice] clip failed: ${e.message}');
+    }
+    return false;
   }
 
   /// Whether this phone can speak [languageCode] at all. Google's engine
@@ -154,5 +203,52 @@ class TranslationVoice {
     } on MissingPluginException {
       // Nothing was speaking.
     }
+  }
+}
+
+/// A translated sentence as MP3 in a voice the server has for its speaker,
+/// or null to read it with the phone's own voice.
+typedef VoiceClipFetch = Future<Uint8List?> Function(String text, String languageCode, String speaker);
+
+/// What /api/voice/speak answered: its status, why there is no clip
+/// (X-Voice-Status), and the clip.
+typedef VoiceClipAnswer = ({int status, String? why, Uint8List bytes});
+
+/// Asks the server for each sentence in a human voice, as the web room does
+/// (LiveTranslation.tsx): the speaker's own cloned voice, or a natural one
+/// where the meeting's owner has it. Remembers what will not change, so those
+/// sentences go straight to the phone's voice without asking again: a speaker
+/// with no voice, a language with none, and a meeting with none at all (past
+/// its daily cap, or no voices set up).
+class VoiceClips {
+  VoiceClips(this._ask);
+
+  /// Posts `{identity, lang, text}` to /api/voice/speak for this meeting.
+  final Future<VoiceClipAnswer> Function(Map<String, String> body) _ask;
+
+  final _noVoice = <String>{};
+  final _noLanguage = <String>{};
+  bool _none = false;
+
+  Future<Uint8List?> fetch(String text, String languageCode, String speaker) async {
+    if (_none || _noVoice.contains(speaker) || _noLanguage.contains(languageCode)) return null;
+    final VoiceClipAnswer a;
+    try {
+      a = await _ask({'identity': speaker, 'lang': languageCode, 'text': text});
+    } catch (e) {
+      debugPrint('[translation-voice] no clip: $e');
+      return null;
+    }
+    if (a.status == 200 && a.bytes.isNotEmpty) return a.bytes;
+    switch (a.why) {
+      case 'no_voice':
+        _noVoice.add(speaker);
+      case 'language':
+        _noLanguage.add(languageCode);
+      case 'capped' || 'not_configured':
+        _none = true;
+    }
+    if (a.status == 401 || a.status == 403) _none = true;
+    return null;
   }
 }
