@@ -178,7 +178,7 @@ async function main() {
   await t("Neo Translate's 429 is passed on with Retry-After and its words; DeepL does not step in", async () => {
     const before = deeplCalls;
     neoNext = { status: 429, body: { error: { status: 429, message: "Slow down." } }, headers: { "retry-after": "7" } };
-    const r = await translate("neo-room");
+    const r = await translate("neo-room", "fr", "Slow down, please.");
     assert.equal(r.status, 429);
     assert.equal(r.body.error, "neo_translate_failed");
     assert.equal(r.body.message, "Neo Translate: Slow down.");
@@ -188,12 +188,12 @@ async function main() {
 
   await t("a language not good enough yet (422) stays 422", async () => {
     neoNext = { status: 422, body: { error: { status: 422, message: "Not good enough." } } };
-    assert.equal((await translate("neo-room")).status, 422);
+    assert.equal((await translate("neo-room", "fr", "Not ready yet.")).status, 422);
   });
 
   await t("Neo Translate busy (503) is a provider failure (502), so the web room keeps trying the next caption", async () => {
     neoNext = { status: 503, body: { error: { status: 503, message: "Busy." } }, headers: { "retry-after": "2" } };
-    assert.equal((await translate("neo-room")).status, 502);
+    assert.equal((await translate("neo-room", "fr", "The line is busy.")).status, 502);
   });
 
   await t("failures are counted by status and kept, without the caption's text", async () => {
@@ -205,14 +205,14 @@ async function main() {
     assert.equal(kept.length, 3);
     assert.deepEqual(kept.map((k) => k.status), [503, 422, 429]);
     assert.equal(kept[0].room, "neo-room");
-    assert.ok(!JSON.stringify(kept).includes("Hello everyone"));
+    assert.ok(!JSON.stringify(kept).includes("Slow down, please"));
   });
 
   await t("switched on but no key set: said plainly (503), Neo Translate not asked", async () => {
     const key = process.env.NEO_TRANSLATE_KEY;
     delete process.env.NEO_TRANSLATE_KEY;
     const sent = neoSent.length;
-    const r = await translate("neo-room");
+    const r = await translate("neo-room", "fr", "There is no key.");
     process.env.NEO_TRANSLATE_KEY = key;
     assert.equal(r.status, 503);
     assert.equal(r.body.error, "neo_translate_not_configured");
@@ -223,7 +223,7 @@ async function main() {
     await setAccountOverrides("user_neo", {});
     __clearTranslationGate();
     __clearNeoLanguages();
-    const r = await translate("neo-room");
+    const r = await translate("neo-room", "fr", "Back on DeepL.");
     assert.equal(r.body.engine, "deepl");
   });
 
