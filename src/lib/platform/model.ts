@@ -507,13 +507,18 @@ export function controlsWithDefaults(raw: unknown): FeatureControls {
 }
 
 /**
+ * Features being tried: off until an administrator turns them on for a plan
+ * or an account — the platform's operators included, whose meetings get
+ * them the same way (see resolveFeature).
+ */
+export const OFF_UNTIL_TURNED_ON: readonly FeatureKey[] = ["big_meeting_receiving", "neo_translate", "natural_voice"];
+
+/**
  * Plan defaults for the features the plan catalog does not carry: on
- * everywhere, as before — except big-meeting receiving, Neo Translate and the
- * natural voice, which stay off until an administrator turns them on for a
- * plan or an account.
+ * everywhere, as before — except the ones being tried (OFF_UNTIL_TURNED_ON).
  */
 export function builtInPlanDefault(f: FeatureKey, _plan: Plan): boolean {
-  return f !== "big_meeting_receiving" && f !== "neo_translate" && f !== "natural_voice";
+  return !OFF_UNTIL_TURNED_ON.includes(f);
 }
 
 export type FeatureSource = "global" | "account" | "plan" | "plan_default" | "exempt";
@@ -536,12 +541,16 @@ export interface FeatureSubject {
 /**
  * The precedence, in one place:
  *   global off  >  account allow/deny  >  per-plan switch  >  plan default.
- * Operators skip the two plan layers, not the global switch or a deny.
+ * Operators skip the two plan layers, not the global switch or a deny —
+ * nor the switch of a feature being tried (OFF_UNTIL_TURNED_ON): the
+ * meetings that use those (the token, /api/translate, /api/voice/speak) never
+ * treat an owner as an operator, so Admin → Features showed the owner's
+ * "Neo Translate" on while their meetings had it off.
  */
 export function resolveFeature(controls: FeatureControls, feature: FeatureKey, s: FeatureSubject): FeatureDecision {
   if (controls.global[feature] === false) return { feature, enabled: false, source: "global" };
   if (s.override === "allow" || s.override === "deny") return { feature, enabled: s.override === "allow", source: "account" };
-  if (s.exempt) return { feature, enabled: true, source: "exempt" };
+  if (s.exempt && !OFF_UNTIL_TURNED_ON.includes(feature)) return { feature, enabled: true, source: "exempt" };
   if (!isCatalogFeature(feature)) {
     const p = controls.perPlan[feature]?.[s.plan];
     if (typeof p === "boolean") return { feature, enabled: p, source: "plan" };

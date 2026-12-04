@@ -340,6 +340,47 @@ async function main() {
     assert.equal((ops.body.catalog as Record<string, Record<string, boolean>>).pro.recording, true, "per-plan values of catalog features come from the plan");
   });
 
+  await t("features being tried: off in the owner's meetings until allowed, shown so, and the owner can be allowed them", async () => {
+    await stepUp("user_ops");
+    const { translationAllowedFor, __clearTranslationGate } = await import("../translationGate");
+    const { eventStore } = await import("../eventStore");
+    const at = new Date().toISOString();
+    await eventStore.create({
+      id: "ev_owner_room", slug: "owner-room", name: "Owner room", ownerUserId: "user_owner", state: "live",
+      createdAt: at, updatedAt: at, roles: [],
+    } as unknown as Parameters<typeof eventStore.create>[0]);
+
+    // What the page shows is what the owner's meetings get: off.
+    const before = await call("user_ops", R.accounts.GET, { query: "?user=owner@example.com" });
+    const fx = before.body.decisions as Record<string, { enabled: boolean; source: string }>;
+    for (const f of ["natural_voice", "neo_translate", "big_meeting_receiving"]) {
+      assert.deepEqual([f, fx[f].enabled, fx[f].source], [f, false, "plan_default"]);
+    }
+    assert.equal(fx.recording.source, "exempt", "every other feature is the owner's regardless");
+    const off = await translationAllowedFor("owner-room");
+    assert.deepEqual([off.allowed, off.naturalVoice, off.engine], [true, false, "deepl"]);
+
+    // Allowing them is stored, and the owner's meetings get them.
+    for (const feature of ["natural_voice", "neo_translate"]) {
+      const r = await call("user_ops", R.accounts.PUT, { method: "PUT", body: { user: "owner@example.com", feature, value: "allow" } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    }
+    assert.deepEqual(await settings.getAccountOverrides("user_owner"), { natural_voice: "allow", neo_translate: "allow" });
+    const after = await call("user_ops", R.accounts.GET, { query: "?user=owner@example.com" });
+    assert.deepEqual((after.body.decisions as Record<string, { source: string }>).natural_voice, { feature: "natural_voice", enabled: true, source: "account" });
+    __clearTranslationGate();
+    const on = await translationAllowedFor("owner-room");
+    assert.deepEqual([on.naturalVoice, on.engine], [true, "neo"]);
+
+    // Never denied one, and back to the default by clearing.
+    const deny = await call("user_ops", R.accounts.PUT, { method: "PUT", body: { user: "owner@example.com", feature: "natural_voice", value: "deny" } });
+    assert.equal(deny.body.error, "owner_protected");
+    for (const feature of ["natural_voice", "neo_translate"]) {
+      await call("user_ops", R.accounts.PUT, { method: "PUT", body: { user: "owner@example.com", feature, value: null } });
+    }
+    assert.deepEqual(await settings.getAccountOverrides("user_owner"), {});
+  });
+
   /* -------------------------------- maintenance ------------------------------- */
 
   console.log("maintenance mode");
