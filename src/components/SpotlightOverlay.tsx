@@ -166,7 +166,7 @@ export default function SpotlightOverlay({ isHost = false }: Props) {
     // everyone" itself.
     if (!isHost || phoneSlot) return null;
     return (
-      <div className={"pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full bg-slate-900/70 border border-cyan-500/20 text-[11px] text-slate-400 backdrop-blur"}>
+      <div className={"nc-spotlight-hint pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full bg-slate-900/70 border border-cyan-500/20 text-[11px] text-slate-400 backdrop-blur"}>
         Spotlight someone for everyone from their tile&apos;s ⋮ menu
       </div>
     );

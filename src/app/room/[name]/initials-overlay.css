@@ -1,3 +1,10 @@
+/* The Spotlight hint is a standing tip; a room message (Recording started,
+   Nothing was recorded…) is news. The hint sat over any message taller than
+   one line and hid it, so it steps aside while one shows. */
+body:has(.nc-room-toast) .nc-spotlight-hint {
+  display: none;
+}
+
 /* Hide LiveKit's default placeholder silhouette and show a colored
    circle with the participant's initials when the camera is off. */
 .lk-participant-tile .lk-participant-placeholder {

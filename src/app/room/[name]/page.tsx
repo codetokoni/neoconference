@@ -1890,10 +1890,13 @@ function RecordingControls({
         </div>
       )}
 
-      {/* Toast (e.g. download URL) */}
+      {/* Toast (e.g. download URL). While it shows, the Spotlight hint
+          steps aside (initials-overlay.css): it sat over a message taller
+          than one line and hid it. */}
       {toast && (
         <div
           data-room-chrome="true"
+          className="nc-room-toast"
           style={{
             position: "absolute",
             bottom: 80,
