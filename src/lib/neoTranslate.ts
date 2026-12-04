@@ -1,0 +1,138 @@
+// src/lib/neoTranslate.ts
+//
+// Neo Translate (developers.neotranslate.org), tried in place of DeepL for
+// the meetings of accounts an administrator has switched "neo_translate" on
+// for (src/lib/translationGate.ts). Text only:
+//
+//   POST https://api.neotranslate.org/v1/translate   { text, to, from? }
+//     -> { translation, from, to, early }
+//   GET  https://api.neotranslate.org/v1/languages
+//     -> { languages: [{ code, name, nativeName, rtl, early }] }
+//   errors: { error: { status, message } }, Retry-After on 429 and 503
+//
+// The key (nt_live_…) is NEO_TRANSLATE_KEY and never leaves the server.
+// Allowance: 100,000 characters per 30 days, 60 requests a minute and 4 at
+// a time per key; so while it is tried, every call and every failure is
+// counted (neo:ops:neotranslate:*) to see what a meeting costs.
+
+import { kv } from "@/lib/kv";
+import { dayKey, pushCapped, redact } from "@/lib/ops/util";
+
+export const NEO_TRANSLATE_BASE = "https://api.neotranslate.org/v1";
+const LANGUAGES_MS = 24 * 60 * 60_000;
+const TIMEOUT_MS = 8000;
+
+export type NeoResult =
+  | { ok: true; translated: string; from: string | null; early: boolean }
+  | { ok: false; status: number; message: string; retryAfter: number | null };
+
+let offered: { at: number; codes: Set<string> } | null = null;
+
+/** Test hook: forget the language list. */
+export function __clearNeoLanguages(): void {
+  offered = null;
+}
+
+/** The codes Neo Translate offers, fetched at most once a day. Null when it could not be read. */
+export async function neoLanguages(key: string, now = Date.now()): Promise<Set<string> | null> {
+  if (offered && now - offered.at < LANGUAGES_MS) return offered.codes;
+  try {
+    const res = await fetch(`${NEO_TRANSLATE_BASE}/languages`, {
+      headers: { Authorization: `Bearer ${key}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { languages?: Array<{ code?: unknown }> };
+    const codes = new Set(
+      (json.languages ?? []).map((l) => (typeof l.code === "string" ? l.code.toLowerCase() : "")).filter(Boolean),
+    );
+    if (!codes.size) return null;
+    offered = { at: now, codes };
+    return codes;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Our language code as Neo Translate names it: the same code, or its base
+ * language ("pt-br" -> "pt") when only that is offered. Null when Neo
+ * Translate does not offer it. Without the list, our code is sent as it is
+ * and Neo Translate says if it is wrong.
+ */
+export function neoCode(ours: string, codes: Set<string> | null): string | null {
+  const code = ours.trim().toLowerCase();
+  if (!code) return null;
+  if (!codes) return code;
+  if (codes.has(code)) return code;
+  const base = code.split("-")[0];
+  return codes.has(base) ? base : null;
+}
+
+export async function neoTranslate(input: { key: string; text: string; to: string; from?: string }): Promise<NeoResult> {
+  const from = input.from?.trim().toLowerCase().split("-")[0];
+  let res: Response;
+  try {
+    res = await fetch(`${NEO_TRANSLATE_BASE}/translate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${input.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: input.text, to: input.to, ...(from && /^[a-z]{2,3}$/.test(from) ? { from } : {}) }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    return { ok: false, status: timedOut ? 504 : 502, message: timedOut ? "Neo Translate did not answer in time." : "Neo Translate could not be reached.", retryAfter: null };
+  }
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // handled below
+  }
+  const retry = Number(res.headers.get("retry-after"));
+  const retryAfter = Number.isFinite(retry) && retry > 0 ? retry : null;
+  if (!res.ok) {
+    const err = (json?.error ?? {}) as { message?: unknown };
+    return {
+      ok: false,
+      status: res.status,
+      message: typeof err.message === "string" && err.message ? err.message.slice(0, 300) : `Neo Translate answered ${res.status}.`,
+      retryAfter,
+    };
+  }
+  const translated = typeof json?.translation === "string" ? json.translation : "";
+  if (!translated) return { ok: false, status: 502, message: "Neo Translate sent no translation.", retryAfter: null };
+  return {
+    ok: true,
+    translated,
+    from: typeof json?.from === "string" ? json.from : null,
+    early: json?.early === true,
+  };
+}
+
+const dayHash = (d: string) => `neo:ops:neotranslate:n:${d}`;
+export const NEO_FAIL_KEY = "neo:ops:neotranslate:fail";
+
+/**
+ * Count one Neo Translate call: "ok", "failed:<status>" and "chars" (what it
+ * charged, on success) per day, kept 40 days; and the last 50 failures.
+ * Never throws: it runs inside the caption's request.
+ */
+export async function recordNeoCall(r: NeoResult, info: { room: string; to: string; chars: number }): Promise<void> {
+  try {
+    const now = Date.now();
+    const key = dayHash(dayKey(now));
+    if (r.ok) {
+      await kv.hincrby(key, "ok", 1);
+      await kv.hincrby(key, "chars", info.chars);
+    } else {
+      await kv.hincrby(key, `failed:${r.status}`, 1);
+      await pushCapped(NEO_FAIL_KEY, { at: now, room: info.room.slice(0, 64), to: info.to, status: r.status, detail: redact(r.message) }, 50);
+    }
+    await kv.expire(key, 40 * 24 * 60 * 60);
+  } catch (e) {
+    console.warn("[neo-translate] count failed", e instanceof Error ? e.message : e);
+  }
+}

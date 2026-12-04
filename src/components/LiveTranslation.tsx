@@ -956,6 +956,14 @@ function describeError(code: string, status: number): string {
       return 'DeepL returned an unexpected response.';
     case 'network_error':
       return 'Network error contacting DeepL.';
+    case 'neo_translate_not_configured':
+      return 'Neo Translate is switched on for this meeting, but NEO_TRANSLATE_KEY is not set in Vercel.';
+    case 'neo_translate_failed':
+      return status === 429
+        ? 'Neo Translate says slow down, or its limit is reached.'
+        : status === 422
+          ? 'Neo Translate cannot translate into this language well enough yet.'
+          : `Neo Translate failed (HTTP ${status}).`;
     default:
       return `Translate failed (${code}).`;
   }
