@@ -20,6 +20,7 @@ import {
   getVoiceProfile,
   listVoiceProfiles,
   monthlyChars,
+  naturalVoicesInUse,
   removeVoiceProfile,
   saveVoiceProfile,
   type VoiceProfile,
@@ -41,6 +42,8 @@ export async function GET(req: Request) {
     voices: await listVoiceProfiles(),
     usage: { month, characters: await monthlyChars(month), dailyCapPerMeeting: dailyCharCap() },
     languages: Array.from(CARTESIA_LANGUAGES),
+    // The ready-made voice each language is spoken in, for speakers without one.
+    natural: await naturalVoicesInUse(),
   });
 }
 

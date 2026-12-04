@@ -1,7 +1,8 @@
 // src/lib/cartesia.ts
 //
-// Cartesia: cloned speaker voices for meeting translation. Two calls only:
-// make a voice from a recording, and speak a sentence in it. The key is
+// Cartesia: cloned speaker voices for meeting translation. Make a voice from
+// a recording, speak a sentence in it, and find a ready-made voice for a
+// language (the natural voice, for speakers without one). The key is
 // CARTESIA_API_KEY (server only); the model defaults to sonic-3.6.
 // API: https://docs.cartesia.ai/api-reference (version header 2026-08-14).
 
@@ -62,6 +63,37 @@ export async function deleteVoice(voiceId: string): Promise<boolean> {
     return res.ok || res.status === 404;
   } catch {
     return false;
+  }
+}
+
+/** A voice in Cartesia's list, as much of it as is used here. */
+export interface CartesiaVoice {
+  id: string;
+  name: string;
+  is_owner?: boolean;
+  status?: string;
+  accents?: Array<{ accent?: string; locale?: string; is_native?: boolean }>;
+}
+
+/**
+ * A ready-made voice for a language: one of Cartesia's own (never a cloned
+ * voice of ours), a native speaker's where there is one. The same list gives
+ * the same voice. null when Cartesia offers none; a failure says so.
+ */
+export async function readyMadeVoice(language: string): Promise<CartesiaResult<{ id: string; name: string } | null>> {
+  try {
+    const res = await fetch(`${BASE}/voices?language=${encodeURIComponent(language)}&limit=100`, {
+      headers: headers(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return { ok: false, status: res.status, detail: (await res.text().catch(() => "")).slice(0, 400) };
+    const j = (await res.json()) as { data?: CartesiaVoice[] };
+    const usable = (j.data ?? []).filter((v) => v && typeof v.id === "string" && v.id && !v.is_owner && v.status !== "archived");
+    const native = usable.find((v) => (v.accents ?? []).some((a) => a?.is_native));
+    const v = native ?? usable[0];
+    return { ok: true, value: v ? { id: v.id, name: String(v.name ?? "").slice(0, 80) } : null };
+  } catch (e) {
+    return { ok: false, status: 0, detail: (e as Error).message };
   }
 }
 

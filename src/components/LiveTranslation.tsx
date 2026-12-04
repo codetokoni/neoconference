@@ -97,6 +97,8 @@ interface Diagnostics {
   spoke: number;
   /** Of those, spoken in the speaker's own (cloned) voice. */
   voiced: number;
+  /** Of those, spoken in a natural (ready-made) voice. */
+  natural: number;
   lastError: string | null;
   lastSample: string | null;
 }
@@ -108,6 +110,7 @@ const EMPTY_DIAG: Diagnostics = {
   translateOk: 0,
   spoke: 0,
   voiced: 0,
+  natural: 0,
   lastError: null,
   lastSample: null,
 };
@@ -375,12 +378,13 @@ export default function LiveTranslation() {
     let currentClip: HTMLAudioElement | null = null;
 
     // The speaker's own voice (Cartesia, via /api/voice/speak), when they
-    // have one. Speakers without one, languages not offered, a meeting past
-    // its daily cap: remembered, so those sentences skip straight to the
-    // computer voice without asking again.
+    // have one, or a natural voice when the meeting's owner has it. Speakers
+    // with neither, languages not offered, a meeting past its daily cap:
+    // remembered, so those sentences skip straight to the computer voice
+    // without asking again.
     const noVoice = new Set<string>();
     let voiceUnavailable = false;
-    const fetchClip = async (text: string, identity: string): Promise<Blob | null> => {
+    const fetchClip = async (text: string, identity: string): Promise<{ blob: Blob; natural: boolean } | null> => {
       if (!identity || voiceUnavailable || noVoice.has(identity) || !room.name) return null;
       try {
         const res = await fetch('/api/voice/speak', {
@@ -388,7 +392,7 @@ export default function LiveTranslation() {
           headers: { 'Content-Type': 'application/json', ...embedAuthHeaders() },
           body: JSON.stringify({ room: room.name, identity, lang: targetLang, text }),
         });
-        if (res.status === 200) return await res.blob();
+        if (res.status === 200) return { blob: await res.blob(), natural: res.headers.get('X-Voice-Kind') === 'natural' };
         const why = res.headers.get('X-Voice-Status') || '';
         if (why === 'no_voice') noVoice.add(identity);
         if (why === 'language' || why === 'capped' || why === 'not_configured' || res.status === 401) {
@@ -452,10 +456,11 @@ export default function LiveTranslation() {
       const clip = fetchClip(text, identity);
       playChain = playChain.then(async () => {
         if (cancelled) return;
-        const blob = await clip;
+        const got = await clip;
         if (cancelled) return;
-        if (blob && (await playClip(blob))) {
-          bumpDiag({ spoke: diagRef.current.spoke + 1, voiced: diagRef.current.voiced + 1 });
+        if (got && (await playClip(got.blob))) {
+          const d = diagRef.current;
+          bumpDiag(got.natural ? { spoke: d.spoke + 1, natural: d.natural + 1 } : { spoke: d.spoke + 1, voiced: d.voiced + 1 });
           return;
         }
         if (cancelled) return;
@@ -717,7 +722,8 @@ export default function LiveTranslation() {
           marginTop: 4,
         }}
       >
-        Uses your browser&apos;s voice. Captions must be on for this
+        Spoken in a natural voice where the meeting has one, otherwise in
+        your browser&apos;s voice. Captions must be on for this
         to work — if you don&apos;t hear anything, ask the host to turn
         Captions on.
       </div>
@@ -839,6 +845,7 @@ export default function LiveTranslation() {
           <StatusRow label="Translations OK" value={`${diag.translateOk} / ${diag.translateAttempts}`} good={diag.translateOk > 0} />
           <StatusRow label="Spoke aloud" value={diag.spoke} good={diag.spoke > 0} />
           <StatusRow label="In the speaker's own voice" value={diag.voiced} good={diag.voiced > 0} />
+          <StatusRow label="In a natural voice" value={diag.natural} good={diag.natural > 0} />
           {diag.captionsSeen === 0 && (
             <div style={{ color: '#fbbf24', marginTop: 6 }}>
               No captions received yet — ask the host to turn Captions ON.

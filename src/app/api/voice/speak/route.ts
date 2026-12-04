@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/voice/speak  { room, identity, lang, text }
  *
- * One translated meeting sentence in the speaker's cloned voice, as MP3.
+ * One translated meeting sentence in the speaker's cloned voice, as MP3 —
+ * or, for a speaker without one, in a natural (ready-made) voice where the
+ * meeting's owner has it (X-Voice-Kind: own | natural).
  * 204 (with X-Voice-Status saying why) when there is no clip to give — the
  * speaker has no voice, the language is not offered, the meeting's daily
  * cap is reached, or Cartesia failed — and the listener's page then speaks
@@ -50,6 +52,7 @@ export async function POST(req: Request) {
       "Content-Type": "audio/mpeg",
       "Cache-Control": "no-store",
       "X-Voice-Status": r.cached ? "cached" : "made",
+      "X-Voice-Kind": r.kind,
     },
   });
 }
