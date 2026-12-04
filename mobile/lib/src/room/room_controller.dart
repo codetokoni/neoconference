@@ -2776,15 +2776,20 @@ class RoomController extends StateNotifier<RoomState> {
         final audioId = (body is Map ? body['audioEgressId'] : null) as String?;
         final filepath = (body is Map ? body['filepath'] : null) as String?;
         debugPrint('[neo-rec] start -> egressId=$id audioEgressId=$audioId');
+        // Near the plan's monthly recording hours, or with nobody sending
+        // sound or video yet (the recorder waits), the server says so.
+        final extra = [
+          if (body is Map && body['warning'] is String) body['warning'] as String,
+          if (body is Map && body['notice'] is String) body['notice'] as String,
+        ].join(' ');
         state = state.copyWith(
           recordingEgressId: id,
           recordingAudioEgressId: audioId,
           recordingFilepath: filepath,
-          // Near the plan's monthly recording hours, the server says so.
           message: id == null
               ? 'Recording did not start.'
-              : (body is Map && body['warning'] is String)
-                  ? 'Recording started. ${body['warning']}'
+              : extra.isNotEmpty
+                  ? 'Recording started. $extra'
                   : 'Recording started.',
         );
       } else {
@@ -2797,9 +2802,13 @@ class RoomController extends StateNotifier<RoomState> {
         // the recording, which has no business in a device log.
         debugPrint('[neo-rec] stop -> ok=${stopped is Map ? stopped['ok'] : '?'} '
             'status=${stopped is Map ? stopped['status'] : '?'}');
+        // The recorder never began, so there is no file: the server's words.
+        final said = stopped is Map ? stopped : const <String, Object?>{};
         state = state.copyWith(
           clearRecording: true,
-          message: 'Recording stopped. It will appear on the event page.',
+          message: said['nothingRecorded'] == true
+              ? (said['message'] is String ? said['message'] as String : 'Nothing was recorded.')
+              : 'Recording stopped. It will appear on the event page.',
         );
       }
     } on ApiException catch (e) {

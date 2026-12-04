@@ -1688,9 +1688,10 @@ function RecordingControls({
       await broadcast(true);
       // Near the plan's monthly recording hours, the server says so here;
       // left up long enough to read.
-      const warning = typeof data.warning === "string" ? data.warning : null;
-      setToast({ message: warning ? `Recording started. ${warning}` : "Recording started" });
-      setTimeout(() => setToast(null), warning ? 10000 : 3000);
+      // Nobody sending sound or video yet: the server says the recorder waits.
+      const extra = [data.warning, data.notice].filter((s): s is string => typeof s === "string" && s !== "").join(" ");
+      setToast({ message: extra ? `Recording started. ${extra}` : "Recording started" });
+      setTimeout(() => setToast(null), extra ? 10000 : 3000);
     } catch (e) {
       console.error("start recording failed", e);
       // Longer visible time on failure — 5 s is too short to read a
@@ -1726,7 +1727,11 @@ function RecordingControls({
       setAudioEgressId(null);
       setRemoteRecording(null);
       await broadcast(false);
-      if (data.downloadUrl) {
+      if (data.nothingRecorded) {
+        // The recorder never began, so there is no file: the server's words.
+        setToast({ message: typeof data.message === "string" ? data.message : "Nothing was recorded." });
+        setTimeout(() => setToast(null), 10000);
+      } else if (data.downloadUrl) {
         setToast({
           message: "Recording ready (link valid for 24h)",
           url: data.downloadUrl,
