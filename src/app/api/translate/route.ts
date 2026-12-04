@@ -11,7 +11,11 @@
 // leaves the server. For a meeting whose owner an administrator has
 // switched "neo_translate" on for, Neo Translate answers instead
 // (src/lib/neoTranslate.ts, NEO_TRANSLATE_KEY); the response says which
-// in `engine` ("deepl" | "neo"). Called per-final-caption by the LiveTranslation
+// in `engine` ("deepl" | "neo").
+//
+// Each caption is translated once per language per meeting, and shared by
+// every listener of that meeting in that language (src/lib/sharedTranslation.ts);
+// a response answered so carries `shared: true`. Called per-final-caption by the LiveTranslation
 // client component (see src/components/LiveTranslation.tsx).
 //
 // Language codes come from src/lib/translationLanguages.ts (lower-case
@@ -28,6 +32,7 @@ import { deeplTarget } from "@/lib/translationLanguages";
 import { activity } from "@/lib/activity";
 import { translationAllowedFor, type TranslationEngine } from "@/lib/translationGate";
 import { neoCode, neoLanguages, neoTranslate, recordNeoCall } from "@/lib/neoTranslate";
+import { sharedTranslation, type TranslationAnswer } from "@/lib/sharedTranslation";
 import { BRAND } from "@/lib/brand";
 import { embedCaller } from "@/lib/partners/embedCaller";
 import { hitRateLimit } from "@/lib/support/tickets";
@@ -108,8 +113,42 @@ export async function POST(req: Request) {
   // An administrator switched Neo Translate on for this meeting's owner: it
   // translates instead of DeepL, and a failure is shown as Neo Translate's
   // rather than hidden behind DeepL, while it is being tried.
-  if (engine === "neo") return viaNeoTranslate({ text, targetShort, sourceShort, room, userId });
+  const translateNow = async () =>
+    answerOf(engine === "neo" ? await viaNeoTranslate({ text, targetShort, sourceShort, room }) : await viaDeepl({ text, targetShort, sourceShort }));
 
+  // Everyone in the meeting receives the same captions: the first listener
+  // to ask has a caption translated, and the others in that language are
+  // answered with it (src/lib/sharedTranslation.ts). An older app that names
+  // no meeting is translated for itself.
+  const answer = room
+    ? await sharedTranslation({ room, target: targetShort, text, engine }, translateNow)
+    : { ...(await translateNow()), shared: false };
+
+  if (answer.status === 200) {
+    await activity.record("translation.used", {
+      userId,
+      props: { target: targetShort.slice(0, 12), engine },
+      oncePerHour: `${userId}|${targetShort}`,
+    });
+  }
+  const res = NextResponse.json(answer.shared ? { ...answer.body, shared: true } : answer.body, { status: answer.status });
+  if (answer.retryAfter) res.headers.set("Retry-After", String(answer.retryAfter));
+  return res;
+}
+
+/** A provider's response, as kept and shared between listeners. */
+async function answerOf(res: Response): Promise<TranslationAnswer> {
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // an empty body stays empty
+  }
+  const retry = Number(res.headers.get("retry-after"));
+  return { status: res.status, body, retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null };
+}
+
+async function viaDeepl({ text, targetShort, sourceShort }: { text: string; targetShort: string; sourceShort: string }) {
   const apiKey = process.env.DEEPL_API_KEY;
   if (!apiKey) return bad("translation_not_configured", 503);
   const target = toDeeplCode(targetShort);
@@ -173,7 +212,6 @@ export async function POST(req: Request) {
   const first = translations[0];
   const translated = typeof first?.text === "string" ? first.text : "";
   if (!translated) return bad("provider_empty_response", 502);
-  await activity.record("translation.used", { userId, props: { target: targetShort.slice(0, 12) }, oncePerHour: `${userId}|${targetShort}` });
 
   return NextResponse.json({
     translated,
@@ -182,7 +220,7 @@ export async function POST(req: Request) {
   });
 }
 
-async function viaNeoTranslate(q: { text: string; targetShort: string; sourceShort: string; room: string; userId: string | null }) {
+async function viaNeoTranslate(q: { text: string; targetShort: string; sourceShort: string; room: string }) {
   const key = process.env.NEO_TRANSLATE_KEY?.trim();
   if (!key) {
     return NextResponse.json(
@@ -210,11 +248,6 @@ async function viaNeoTranslate(q: { text: string; targetShort: string; sourceSho
     if (r.retryAfter) res.headers.set("Retry-After", String(r.retryAfter));
     return res;
   }
-  await activity.record("translation.used", {
-    userId: q.userId,
-    props: { target: q.targetShort.slice(0, 12), engine: "neo" },
-    oncePerHour: `${q.userId}|${q.targetShort}`,
-  });
   return NextResponse.json({
     translated: r.translated,
     sourceLang: r.from ?? undefined,
