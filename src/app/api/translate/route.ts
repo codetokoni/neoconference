@@ -8,7 +8,10 @@
 // Response on bad input: 400 { error: string }
 //
 // Thin proxy to DeepL. Kept out of the browser so DEEPL_API_KEY never
-// leaves the server. Called per-final-caption by the LiveTranslation
+// leaves the server. For a meeting whose owner an administrator has
+// switched "neo_translate" on for, Neo Translate answers instead
+// (src/lib/neoTranslate.ts, NEO_TRANSLATE_KEY); the response says which
+// in `engine` ("deepl" | "neo"). Called per-final-caption by the LiveTranslation
 // client component (see src/components/LiveTranslation.tsx).
 //
 // Language codes come from src/lib/translationLanguages.ts (lower-case
@@ -23,7 +26,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { deeplTarget } from "@/lib/translationLanguages";
 import { activity } from "@/lib/activity";
-import { translationAllowedFor } from "@/lib/translationGate";
+import { translationAllowedFor, type TranslationEngine } from "@/lib/translationGate";
+import { neoCode, neoLanguages, neoTranslate, recordNeoCall } from "@/lib/neoTranslate";
 import { BRAND } from "@/lib/brand";
 import { embedCaller } from "@/lib/partners/embedCaller";
 import { hitRateLimit } from "@/lib/support/tickets";
@@ -61,9 +65,6 @@ export async function POST(req: Request) {
   if (!userId && !embed) return bad("unauthenticated", 401);
   if (embed && !(await hitRateLimit(`translate:embed:${embed.identity}`, 120, 60)).ok) return bad("rate_limited", 429);
 
-  const apiKey = process.env.DEEPL_API_KEY;
-  if (!apiKey) return bad("translation_not_configured", 503);
-
   let body: Body;
   try {
     body = (await req.json()) as Body;
@@ -74,8 +75,6 @@ export async function POST(req: Request) {
   const targetShort = typeof body.targetLang === "string" ? body.targetLang : "";
   const sourceShort = typeof body.sourceLang === "string" ? body.sourceLang : "";
   if (!text) return bad("missing_text");
-  const target = toDeeplCode(targetShort);
-  if (!target) return bad("target_not_supported");
 
   // Hard cap per call — a single caption should never be longer than
   // this. Prevents abuse of the endpoint as a general translator.
@@ -88,8 +87,10 @@ export async function POST(req: Request) {
   // translation in Pro meetings too.
   const room = typeof body.room === "string" ? body.room.trim().slice(0, 64) : "";
   if (embed && room !== embed.room) return bad("wrong_room", 403);
+  let engine: TranslationEngine = "deepl";
   if (room) {
     const gate = await translationAllowedFor(room);
+    engine = gate.engine;
     if (!gate.allowed) {
       return NextResponse.json(
         {
@@ -103,6 +104,16 @@ export async function POST(req: Request) {
     noRoomLogged.add(userId);
     console.info("[translate] no room given (older app)", JSON.stringify({ userId }));
   }
+
+  // An administrator switched Neo Translate on for this meeting's owner: it
+  // translates instead of DeepL, and a failure is shown as Neo Translate's
+  // rather than hidden behind DeepL, while it is being tried.
+  if (engine === "neo") return viaNeoTranslate({ text, targetShort, sourceShort, room, userId });
+
+  const apiKey = process.env.DEEPL_API_KEY;
+  if (!apiKey) return bad("translation_not_configured", 503);
+  const target = toDeeplCode(targetShort);
+  if (!target) return bad("target_not_supported");
 
   // DeepL's free tier uses api-free.deepl.com; paid tier uses api.deepl.com.
   // Free keys end in ":fx". Detect and route accordingly.
@@ -167,5 +178,47 @@ export async function POST(req: Request) {
   return NextResponse.json({
     translated,
     sourceLang: first?.detected_source_language?.toLowerCase() || undefined,
+    engine: "deepl",
+  });
+}
+
+async function viaNeoTranslate(q: { text: string; targetShort: string; sourceShort: string; room: string; userId: string | null }) {
+  const key = process.env.NEO_TRANSLATE_KEY?.trim();
+  if (!key) {
+    return NextResponse.json(
+      {
+        error: "neo_translate_not_configured",
+        engine: "neo",
+        message: "Neo Translate is switched on for this meeting, but its key (NEO_TRANSLATE_KEY) is not set.",
+      },
+      { status: 503 },
+    );
+  }
+  const to = neoCode(q.targetShort, await neoLanguages(key));
+  if (!to) return NextResponse.json({ error: "target_not_supported", engine: "neo", message: "Neo Translate does not offer this language." }, { status: 400 });
+
+  const r = await neoTranslate({ key, text: q.text, to, from: q.sourceShort });
+  await recordNeoCall(r, { room: q.room, to, chars: q.text.length });
+  if (!r.ok) {
+    console.warn("[translate] neo-translate failed", JSON.stringify({ room: q.room, to, status: r.status }));
+    // 429 and 422 keep their meaning (slow down; that language is not
+    // good enough yet); anything else is the provider failing, as DeepL's is.
+    const res = NextResponse.json(
+      { error: "neo_translate_failed", engine: "neo", status: r.status, message: `Neo Translate: ${r.message}` },
+      { status: r.status === 429 || r.status === 422 ? r.status : 502 },
+    );
+    if (r.retryAfter) res.headers.set("Retry-After", String(r.retryAfter));
+    return res;
+  }
+  await activity.record("translation.used", {
+    userId: q.userId,
+    props: { target: q.targetShort.slice(0, 12), engine: "neo" },
+    oncePerHour: `${q.userId}|${q.targetShort}`,
+  });
+  return NextResponse.json({
+    translated: r.translated,
+    sourceLang: r.from ?? undefined,
+    engine: "neo",
+    ...(r.early ? { early: true } : {}),
   });
 }

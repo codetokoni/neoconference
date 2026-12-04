@@ -443,6 +443,9 @@ export const FEATURES = [
   // Off unless turned on (builtInPlanDefault): for a whole plan, or one
   // account (the meeting's owner), while it is being proven.
   { key: "big_meeting_receiving", label: "Big-meeting receiving (only speakers and on-screen cameras; join muted at 50+)", catalog: false, enforcedAt: "Joining a meeting (the LiveKit token's answer)" },
+  // Off unless turned on, like the one above: Neo Translate (neotranslate.org)
+  // translates the meeting owner's captions instead of DeepL while it is tried.
+  { key: "neo_translate", label: "Neo Translate instead of DeepL (being tested)", catalog: false, enforcedAt: "Translating a caption (/api/translate), by the meeting owner" },
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number]["key"];
@@ -501,11 +504,11 @@ export function controlsWithDefaults(raw: unknown): FeatureControls {
 
 /**
  * Plan defaults for the features the plan catalog does not carry: on
- * everywhere, as before — except big-meeting receiving, which stays off until
- * an administrator turns it on for a plan or an account.
+ * everywhere, as before — except big-meeting receiving and Neo Translate,
+ * which stay off until an administrator turns them on for a plan or an account.
  */
 export function builtInPlanDefault(f: FeatureKey, _plan: Plan): boolean {
-  return f !== "big_meeting_receiving";
+  return f !== "big_meeting_receiving" && f !== "neo_translate";
 }
 
 export type FeatureSource = "global" | "account" | "plan" | "plan_default" | "exempt";
