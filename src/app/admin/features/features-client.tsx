@@ -257,9 +257,14 @@ function AccountOverrides({ data, setMsg, onChanged }: { data: Data; setMsg: (m:
       {acct && (
         <div className="mt-4" data-account={acct.account.userId}>
           <p className="break-all text-sm text-zinc-200">
-            {who} <Badge>{acct.plan}</Badge> {acct.account.isOwner && <Badge tone="amber">Owner — always every feature</Badge>}
+            {who} <Badge>{acct.plan}</Badge> {acct.account.isOwner && <Badge tone="amber">Owner</Badge>}
           </p>
-          {acct.account.isOwner && <p className="mt-1 text-xs text-zinc-400">The owner&apos;s account cannot be given overrides: nothing stored can lower it.</p>}
+          {acct.account.isOwner && (
+            <p className="mt-1 text-xs text-zinc-400">
+              The owner has every feature and cannot be denied one. Features being tried stay off in the owner&apos;s meetings
+              too, until allowed here.
+            </p>
+          )}
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm">
               <tbody>
@@ -274,14 +279,15 @@ function AccountOverrides({ data, setMsg, onChanged }: { data: Data; setMsg: (m:
                       <td className="py-1.5">
                         <select
                           aria-label={`${f.label} override for ${who}`}
-                          disabled={acct.account.isOwner}
                           className={`${field} w-36 py-1 text-xs`}
                           value={acct.overrides[f.key] ?? "plan"}
                           onChange={(e) => setAsk({ feature: f, value: e.target.value })}
                         >
                           <option value="plan">Follow the plan</option>
                           <option value="allow">Allow</option>
-                          <option value="deny">Deny</option>
+                          <option value="deny" disabled={acct.account.isOwner}>
+                            Deny
+                          </option>
                         </select>
                       </td>
                     </tr>

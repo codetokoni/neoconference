@@ -5,7 +5,9 @@
 //     the account, its plan, its overrides and what is in effect, feature by feature
 // PUT (features:write + fresh code)  { user, feature, value: "allow" | "deny" | null }
 //
-// The owner's account cannot be given overrides: nothing stored can lower it.
+// Nothing stored can lower the owner's account: it cannot be denied a feature.
+// It can be allowed one being tried (OFF_UNTIL_TURNED_ON), which its own
+// meetings otherwise have off like anyone's.
 
 import { NextResponse } from "next/server";
 import { clerkClient } from "@clerk/nextjs/server";
@@ -76,7 +78,9 @@ export async function PUT(req: Request) {
 
   const found = await findAccount(q);
   if (!found) return fail("no_account", "No account with that email address or id.", 404);
-  if (found.isOwner) return fail("owner_protected", "The platform owner's account always has every feature; it cannot be overridden.", 403);
+  if (found.isOwner && value === "deny") {
+    return fail("owner_protected", "The platform owner's account cannot be denied a feature.", 403);
+  }
 
   const before = await getAccountOverrides(found.userId);
   const next = { ...before };
