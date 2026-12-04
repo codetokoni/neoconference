@@ -11,7 +11,9 @@
 // leaves the server. For a meeting whose owner an administrator has
 // switched "neo_translate" on for, Neo Translate answers instead
 // (src/lib/neoTranslate.ts, NEO_TRANSLATE_KEY); the response says which
-// in `engine` ("deepl" | "neo").
+// in `engine` ("deepl" | "neo"). When Neo Translate cannot (out of its
+// allowance, down, a language it does not offer…), DeepL translates the
+// caption instead: `engine: "deepl"` with `fallback: { from: "neo", status }`.
 //
 // Each caption is translated once per language per meeting, and shared by
 // every listener of that meeting in that language (src/lib/sharedTranslation.ts);
@@ -31,7 +33,7 @@ import { auth } from "@clerk/nextjs/server";
 import { deeplTarget } from "@/lib/translationLanguages";
 import { activity } from "@/lib/activity";
 import { translationAllowedFor, type TranslationEngine } from "@/lib/translationGate";
-import { neoCode, neoLanguages, neoTranslate, recordNeoCall } from "@/lib/neoTranslate";
+import { neoCode, neoLanguages, neoPaused, neoTranslate, pauseFor, pauseNeo, recordNeoCall, recordNeoFallback } from "@/lib/neoTranslate";
 import { sharedTranslation, type TranslationAnswer } from "@/lib/sharedTranslation";
 import { BRAND } from "@/lib/brand";
 import { embedCaller } from "@/lib/partners/embedCaller";
@@ -111,10 +113,19 @@ export async function POST(req: Request) {
   }
 
   // An administrator switched Neo Translate on for this meeting's owner: it
-  // translates instead of DeepL, and a failure is shown as Neo Translate's
-  // rather than hidden behind DeepL, while it is being tried.
-  const translateNow = async () =>
-    answerOf(engine === "neo" ? await viaNeoTranslate({ text, targetShort, sourceShort, room }) : await viaDeepl({ text, targetShort, sourceShort }));
+  // translates instead of DeepL. When it cannot, DeepL does, so listeners
+  // keep their translation; only when neither can is Neo Translate's reason
+  // shown.
+  const translateNow = async (): Promise<TranslationAnswer> => {
+    if (engine !== "neo") return answerOf(await viaDeepl({ text, targetShort, sourceShort }));
+    const neo = await answerOf(await viaNeoTranslate({ text, targetShort, sourceShort, room }));
+    if (neo.status === 200) return neo;
+    const deepl = await answerOf(await viaDeepl({ text, targetShort, sourceShort }));
+    if (deepl.status !== 200) return neo;
+    const neoStatus = typeof neo.body.status === "number" ? neo.body.status : neo.status;
+    await recordNeoFallback(neoStatus);
+    return { ...deepl, body: { ...deepl.body, fallback: { from: "neo", status: neoStatus } } };
+  };
 
   // Everyone in the meeting receives the same captions: the first listener
   // to ask has a caption translated, and the others in that language are
@@ -232,6 +243,11 @@ async function viaNeoTranslate(q: { text: string; targetShort: string; sourceSho
       { status: 503 },
     );
   }
+  // Left alone for a while after "slow down", "down" or "wrong key": not
+  // asked, and not counted as a call.
+  if (await neoPaused()) {
+    return NextResponse.json({ error: "neo_translate_paused", engine: "neo", status: 503, message: "Neo Translate is paused after a failure." }, { status: 503 });
+  }
   const to = neoCode(q.targetShort, await neoLanguages(key));
   if (!to) return NextResponse.json({ error: "target_not_supported", engine: "neo", message: "Neo Translate does not offer this language." }, { status: 400 });
 
@@ -239,6 +255,7 @@ async function viaNeoTranslate(q: { text: string; targetShort: string; sourceSho
   await recordNeoCall(r, { room: q.room, to, chars: q.text.length });
   if (!r.ok) {
     console.warn("[translate] neo-translate failed", JSON.stringify({ room: q.room, to, status: r.status }));
+    await pauseNeo(pauseFor(r.status, r.retryAfter));
     // 429 and 422 keep their meaning (slow down; that language is not
     // good enough yet); anything else is the provider failing, as DeepL's is.
     const res = NextResponse.json(
