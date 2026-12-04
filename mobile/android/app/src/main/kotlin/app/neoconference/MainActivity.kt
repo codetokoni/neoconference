@@ -93,6 +93,10 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("language") ?: "en-US",
                         result,
                     )
+                    "play" -> voice.play(
+                        call.argument<ByteArray>("bytes") ?: ByteArray(0),
+                        result,
+                    )
                     "stop" -> {
                         voice.stop()
                         result.success(null)
