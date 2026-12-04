@@ -3,6 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { EgressClient } from "livekit-server-sdk";
 import { eventStore } from "@/lib/eventStore";
 import { authorize } from "@/lib/authz";
+import { NOTHING_WAS_RECORDED, neverBegan } from "@/lib/roomRecording";
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -110,6 +111,20 @@ export async function POST(req: Request) {
       );
     }
     const info = videoSettled.value as { egressId?: string; status?: number | string };
+
+    // Still starting when stopped: the recorder never began, so no file
+    // will be written (LiveKit ends it "Start signal not received"). Say
+    // so, rather than "Recording stopped" and a link that leads nowhere.
+    if (neverBegan(target.status)) {
+      return NextResponse.json({
+        ok: true,
+        egressId: info.egressId,
+        status: info.status,
+        downloadUrl: null,
+        nothingRecorded: true,
+        message: NOTHING_WAS_RECORDED,
+      });
+    }
 
     // Prefer the filename LiveKit reports; fall back to the body value only
     // after it passes the key check above.

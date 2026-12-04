@@ -13,6 +13,7 @@ import {
   EgressClient,
   EncodedFileOutput,
   EncodedFileType,
+  RoomServiceClient,
   S3Upload,
 } from "livekit-server-sdk";
 import { getPlanLimitsForUserId, isAdminUserId } from "@/lib/plan";
@@ -157,6 +158,50 @@ export async function startRoomRecording(input: {
   // The admin file index (Content): these files are on their way.
   await indexEgressStarted({ room: input.room, recorderUserId: input.recorderUserId, ...started });
   return started;
+}
+
+// LiveKit's recorder only begins once someone in the room sends sound or
+// video. Stopped before that, it ends "Start signal not received" and no
+// file is written: on 3 Dec two recordings ended so, a test among them, and
+// the person who pressed Record was told only "Recording stopped".
+
+/** Said with "Recording started" when nobody is sending sound or video yet. */
+export const NOTHING_TO_RECORD_YET =
+  "No one has a mic or camera on yet, so nothing is being recorded until someone turns one on.";
+
+/** Said at Stop when the recorder never began, so there is no file. */
+export const NOTHING_WAS_RECORDED =
+  "Nothing was recorded: no one had a mic or camera on while it ran, or it was stopped before it began. It takes a few seconds to start.";
+
+/**
+ * Whether anyone in the room is sending sound or video (a published track,
+ * muted or not). Null when LiveKit could not say within 3 s: nobody is told
+ * anything rather than something wrong.
+ */
+export async function roomHasMedia(room: string): Promise<boolean | null> {
+  try {
+    const svc = new RoomServiceClient(
+      requiredEnv("NEXT_PUBLIC_LIVEKIT_URL").replace(/^ws/, "http"),
+      requiredEnv("LIVEKIT_API_KEY"),
+      requiredEnv("LIVEKIT_API_SECRET")
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const people = await Promise.race([
+      svc.listParticipants(room),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 3000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!people) return null;
+    return people.some((p) => (p.tracks?.length ?? 0) > 0);
+  } catch {
+    return null;
+  }
+}
+
+/** LiveKit's EgressStatus EGRESS_STARTING (0), as a number or its name: the recorder never began. */
+export function neverBegan(status: unknown): boolean {
+  return status === 0 || status === "EGRESS_STARTING";
 }
 
 /** Stop every recording running in this room. Returns the egress ids stopped. */

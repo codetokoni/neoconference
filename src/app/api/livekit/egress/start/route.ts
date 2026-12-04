@@ -5,7 +5,7 @@ import { eventStore } from "@/lib/eventStore";
 import { authorize } from "@/lib/authz";
 import { rememberEgressOwner } from "@/lib/recordingUsage";
 import { activity } from "@/lib/activity";
-import { recordingGate, startRoomRecording } from "@/lib/roomRecording";
+import { NOTHING_TO_RECORD_YET, recordingGate, roomHasMedia, startRoomRecording } from "@/lib/roomRecording";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +56,10 @@ export async function POST(req: Request) {
     // Files go in the folder of whoever pressed Record: the recordings
     // list/delete/rename APIs check that prefix, so users only ever see
     // their own recordings on the dashboard.
-    const started = await startRoomRecording({ room, recorderUserId: userId });
+    const [started, hasMedia] = await Promise.all([
+      startRoomRecording({ room, recorderUserId: userId }),
+      roomHasMedia(room),
+    ]);
 
     // The video egress is the one whose length counts (the audio sidecar
     // runs alongside it and is not counted twice).
@@ -71,6 +74,8 @@ export async function POST(req: Request) {
       startedAt: Date.now(),
       // Near the monthly cap: said when the recording starts.
       ...(allowed.warning ? { warning: allowed.warning } : {}),
+      // Nobody sending sound or video: the recorder waits, and says so.
+      ...(hasMedia === false ? { notice: NOTHING_TO_RECORD_YET } : {}),
     });
   } catch (e) {
     console.error("egress/start failed", e);

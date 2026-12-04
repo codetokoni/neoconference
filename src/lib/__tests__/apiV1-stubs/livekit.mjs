@@ -11,8 +11,9 @@ export class EgressClient {
     globalThis.__egress.active.push({ egressId, roomName: room });
     return { egressId };
   }
-  async listEgress({ roomName, active } = {}) {
-    return globalThis.__egress.active.filter((e) => (!roomName || e.roomName === roomName) && (active ? true : true));
+  // Entries may carry LiveKit's status (0 starting, 1 active), set by a test.
+  async listEgress({ roomName, egressId, active } = {}) {
+    return globalThis.__egress.active.filter((e) => (!roomName || e.roomName === roomName) && (!egressId || e.egressId === egressId) && (active ? true : true));
   }
   async stopEgress(id) {
     globalThis.__egress.stopped.push(id);
