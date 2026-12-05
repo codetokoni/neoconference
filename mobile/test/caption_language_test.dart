@@ -27,6 +27,13 @@ void main() {
       const MethodChannel('FlutterWebRTC.Method'),
       (call) async => call.method == 'getSources' ? {'sources': <Object>[]} : null,
     );
+    // The controller's LiveKit room listens for device changes. With no
+    // native side that listen fails some time later, and the failure lands
+    // on whichever test is running then (it failed one here on CI).
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('FlutterWebRTC.Event'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
   });
 
   group('the language a caption says it is in', () {
@@ -66,6 +73,7 @@ void main() {
     setUp(() {
       sent = [];
     });
+    tearDown(() => room.dispose());
 
     Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
