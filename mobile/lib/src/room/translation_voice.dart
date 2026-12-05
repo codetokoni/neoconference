@@ -18,6 +18,17 @@ bool shouldSpeakTranslation({
 }) =>
     speakOn && !micOn && !fromMe;
 
+/// The language a caption was spoken in, as the short code the server
+/// takes ("en" from "en-US"); null when the caption does not say.
+String? captionLanguage(String raw) {
+  final short = raw.split('-').first.trim().toLowerCase();
+  return RegExp(r'^[a-z]{2,3}$').hasMatch(short) ? short : null;
+}
+
+/// Whether a caption needs translating into [target]: not one already
+/// spoken in it (the web's LiveTranslation skips those too).
+bool needsTranslation(String? source, String target) => source != target.toLowerCase();
+
 /// The translation languages this phone can read aloud, by our code; null
 /// when there is no native side to ask (a test). The voices are the phone's
 /// own speech engine's, so the answer differs from phone to phone: Google's

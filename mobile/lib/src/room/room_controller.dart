@@ -1724,8 +1724,28 @@ class RoomController extends StateNotifier<RoomState> {
     // per keystroke to show text that is about to change.
     final finals = event.segments.where((s) => s.isFinal && s.text.trim().isNotEmpty);
     if (finals.isEmpty) return;
-    final text = finals.last.text.trim();
+    final last = finals.last;
+    receiveCaption(
+      last.text.trim(),
+      language: last.language,
+      speaker: event.participant.identity,
+      fromMe: event.participant is LocalParticipant,
+    );
+  }
 
+  /// The language the caption on screen was spoken in, when it said.
+  String? _captionLanguage;
+
+  /// A finished caption: shown, and translated when a language is chosen.
+  ///
+  /// The caption says which language it was spoken in, and that goes with
+  /// it to be translated: Neo Translate cannot always tell from a short
+  /// sentence, and without it such sentences went to DeepL instead. One
+  /// already in the chosen language is shown as it is, as on the web.
+  @visibleForTesting
+  void receiveCaption(String text, {String language = '', String? speaker, bool fromMe = false}) {
+    final source = captionLanguage(language);
+    _captionLanguage = source;
     state = state.copyWith(
       caption: text,
       clearTranslatedCaption: true,
@@ -1734,24 +1754,26 @@ class RoomController extends StateNotifier<RoomState> {
     );
 
     final target = state.translateTo;
-    if (target == null) return;
+    if (target == null || !needsTranslation(source, target)) return;
     unawaited(_translate(
       text,
       target,
-      speaker: event.participant.identity,
+      source: source,
+      speaker: speaker,
       speak: shouldSpeakTranslation(
         speakOn: state.speakTranslations,
         micOn: state.micOn,
-        fromMe: event.participant is LocalParticipant,
+        fromMe: fromMe,
       ),
     ));
   }
 
-  Future<void> _translate(String text, String target, {bool speak = false, String? speaker}) async {
+  Future<void> _translate(String text, String target, {String? source, bool speak = false, String? speaker}) async {
     try {
       final body = await api.post('/api/translate', {
         'text': text,
         'targetLang': target,
+        'sourceLang': ?source,
         // Whose meeting it is decides whether it may be translated.
         'room': slug,
       });
@@ -1817,7 +1839,9 @@ class RoomController extends StateNotifier<RoomState> {
     // The caption already on screen is shown translated, not read out:
     // it was said before this was switched on.
     final caption = state.caption;
-    if (caption != null) unawaited(_translate(caption, language));
+    if (caption != null && needsTranslation(_captionLanguage, language)) {
+      unawaited(_translate(caption, language, source: _captionLanguage));
+    }
     if (!state.captionsOn && state.role == 'host') unawaited(setCaptions(true));
   }
 
