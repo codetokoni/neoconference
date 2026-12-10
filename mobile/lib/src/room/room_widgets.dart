@@ -767,6 +767,15 @@ List<GroupCandidate> roomCandidates(Iterable<({String identity, String name})> p
   ];
 }
 
+/// The role shown under someone else's name in "In the meeting": 'owner',
+/// 'host' or 'cohost' (Moderator) from their LiveKit metadata; null for
+/// everyone else, whose role is not worth a line.
+String? listedRoleOf(String? metadata) {
+  final role = participantRole(metadata);
+  if (pinRankOf(role) == null) return null;
+  return role == 'host' && participantIsOwner(metadata) ? 'owner' : role;
+}
+
 /// Who is in the meeting.
 ///
 /// Read from LiveKit rather than from a roster the server sent: the people
@@ -788,7 +797,12 @@ class ParticipantsSheet extends ConsumerWidget {
     final room = controller.room;
 
     final me = room.localParticipant;
-    final others = room.remoteParticipants.values.toList();
+    // The Owner, Hosts and Moderators first: during a screen share this
+    // list is where they are found.
+    final others = rolesFirst(
+      room.remoteParticipants.values.toList(),
+      (RemoteParticipant p) => pinRankOf(participantRole(p.metadata), owner: participantIsOwner(p.metadata)),
+    );
 
     return SafeArea(
       child: SizedBox(
@@ -829,6 +843,7 @@ class ParticipantsSheet extends ConsumerWidget {
                       speaking: person.isSpeaking,
                       handRaised:
                           state.raisedHands.containsKey(person.identity),
+                      role: listedRoleOf(person.metadata),
                       // This is the list hosts open when they want someone
                       // out. With Remove only under More -> Host controls,
                       // a host on a real phone looked here, found nothing,
@@ -917,7 +932,8 @@ class _PersonRow extends StatelessWidget {
   /// Null unless this device may remove people, and never for its own row.
   final VoidCallback? onRemove;
 
-  /// Only known for this device: LiveKit does not carry everyone's role.
+  /// This device's role, or another person's when they are the Owner, a
+  /// Host or a Moderator ('owner' for the Owner), from their metadata.
   final String? role;
 
   @override

@@ -205,7 +205,11 @@ class _MeetingStageState extends State<MeetingStage> {
   /// the main view, under the row) and a person pinned to the big tile on
   /// this screen. The main area has everyone else.
   Widget _withPinnedRow(RoomView room, bool compact, RoomLayout shown) {
-    final main = room.mainArea;
+    // While a shared screen is the big view the row steps aside, so the
+    // share has the whole stage; the Owner, Hosts and Moderators are in the
+    // filmstrip with everyone else, and first in "In the meeting".
+    final rowShown = room.showsPinnedRow && !(shown == RoomLayout.speaker && room.shareOnStage);
+    final main = rowShown ? room.mainArea : room;
     // Pinning someone means seeing them large: the grid gives way to the
     // speaker view while a pin lasts.
     final stage = shown == RoomLayout.speaker
@@ -215,7 +219,7 @@ class _MeetingStageState extends State<MeetingStage> {
             onUnpin: widget.actions.unpin,
           )
         : _GridView(room: main, onPerson: widget.actions.openPersonMenu);
-    if (!room.showsPinnedRow) return stage;
+    if (!rowShown) return stage;
     return Column(
       children: [
         PinnedRow(
