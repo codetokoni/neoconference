@@ -65,17 +65,33 @@ export function rolePins<T extends Person>(
 
 /**
  * Whether the row is worth showing: only when the main area would still
- * show someone other than this viewer, or a screen share. With nobody else
- * left there (the host alone, or a host and you in a call of two) the row
- * would shrink the people who matter to a strip above your own face; the
- * ordinary layout shows everyone instead.
+ * show someone other than this viewer. With nobody else left there (the
+ * host alone, or a host and you in a call of two) the row would shrink the
+ * people who matter to a strip above your own face; the ordinary layout
+ * shows everyone instead.
+ *
+ * Never while a shared screen is the main view: the row took a band off the
+ * top of the share, which is what everyone is there to read (the SA
+ * meeting's 30 Nov slides). The Owner, Hosts and Moderators stay in the
+ * side column with everyone else, and first in People (rolesFirst).
  */
 export function showPinnedRow(input: {
   pinned: number;
   /** Who would be left in the main area, by identity, and whether it is this viewer. */
   rest: readonly { identity: string; isLocal: boolean }[];
+  /** A shared screen is the main view. */
   sharing: boolean;
 }): boolean {
-  if (input.pinned === 0) return false;
-  return input.sharing || input.rest.some((p) => !p.isLocal);
+  if (input.pinned === 0 || input.sharing) return false;
+  return input.rest.some((p) => !p.isLocal);
+}
+
+/**
+ * Everyone, with the Owner, then Hosts, then Moderators first (as the row
+ * orders them), then everyone else in the order given.
+ */
+export function rolesFirst<T extends Person>(people: readonly T[], ownerUserId?: string | null): T[] {
+  const pinned = rolePins(people, ownerUserId).map((p) => p.person);
+  const isPinned = new Set<T>(pinned);
+  return [...pinned, ...people.filter((p) => !isPinned.has(p))];
 }

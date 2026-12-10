@@ -1267,6 +1267,35 @@ test("the People panel: Lock microphones and cameras, Allow to unmute one person
   expect(errors).toEqual([]);
 });
 
+test("the People panel lists the Owner, Hosts and Moderators first, then everyone else as they came", async ({ page }) => {
+  const { errors } = await setup(page, 1280);
+  await page.evaluate(() => {
+    const w = window as unknown as { __lkPeople: unknown[] };
+    const md = (role: string, owner = false) => JSON.stringify(owner ? { role, owner } : { role });
+    // In the order they joined: the owner and a moderator came in late.
+    w.__lkPeople = [
+      { identity: "user_me#1", name: "Musa", metadata: md("attendee") },
+      { identity: "user_g#1", name: "Grace", metadata: md("attendee") },
+      { identity: "user_m#1", name: "Mo", metadata: md("cohost") },
+      { identity: "user_z#1", name: "Zola", metadata: md("attendee") },
+      { identity: "user_h#1", name: "Hana", metadata: md("host") },
+      { identity: "user_owner#1", name: "Olu", metadata: md("host") },
+    ];
+    window.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+  });
+  await render(page, "src/components/ParticipantsPanel.tsx", { open: true, onClose: null, isHost: false, roomRole: "attendee", slug: "weekly", ownerUserId: "user_owner" });
+  const panel = page.getByRole("dialog", { name: "Participants" });
+  await expect(panel.locator("[data-place]")).toHaveCount(5);
+  expect(await panel.locator("[data-place]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-place")))).toEqual([
+    "user_owner#1",
+    "user_h#1",
+    "user_m#1",
+    "user_g#1",
+    "user_z#1",
+  ]);
+  expect(errors).toEqual([]);
+});
+
 /* -------------------------------------------------------------------------- */
 /*  The name others see in meetings (src/lib/attendeeName.ts chosenMeetingName) */
 /* -------------------------------------------------------------------------- */

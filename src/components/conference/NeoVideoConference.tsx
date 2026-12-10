@@ -93,7 +93,9 @@ export default function NeoVideoConference({
   const rowShown = showPinnedRow({
     pinned: pins.length,
     rest: rest.map((t) => ({ identity: t.participant.identity, isLocal: t.participant.isLocal })),
-    sharing: screenShareTracks.length > 0,
+    // Only while a shared screen is the enlarged view: Back to gallery
+    // brings the row back with the gallery.
+    sharing: focusTrack?.source === Track.Source.ScreenShare,
   });
   // Their camera tile; a placeholder (initials) when the camera is off or
   // the track list has not caught up with someone who just came in.
