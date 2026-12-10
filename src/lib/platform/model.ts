@@ -445,7 +445,7 @@ export const FEATURES = [
   { key: "big_meeting_receiving", label: "Big-meeting receiving (only speakers and on-screen cameras; join muted at 50+)", catalog: false, enforcedAt: "Joining a meeting (the LiveKit token's answer)" },
   // Off unless turned on, like the one above: Neo Translate (neotranslate.org)
   // translates the meeting owner's captions instead of DeepL while it is tried.
-  { key: "neo_translate", label: "Neo Translate instead of DeepL (being tested)", catalog: false, enforcedAt: "Translating a caption (/api/translate), by the meeting owner" },
+  { key: "neo_translate", label: "Neo Translate instead of DeepL (DeepL takes any sentence it cannot)", catalog: false, enforcedAt: "Translating a caption (/api/translate), by the meeting owner" },
   // Off unless turned on, like the two above: a ready-made Cartesia voice speaks
   // the translation when the speaker has no cloned voice of their own. Paid
   // per character, so an administrator turns it on.
