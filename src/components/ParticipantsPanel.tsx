@@ -10,6 +10,7 @@ import AddRoomPeopleToGroup from '@/components/groups/AddRoomPeopleToGroup';
 import RoomAddToGroup from '@/components/groups/RoomAddToGroup';
 import { userIdOfIdentity } from '@/lib/roomPeople';
 import { keepOrder, useKeptPlace } from '@/components/conference/keptPlace';
+import { rolesFirst } from '@/components/conference/rolePins';
 
 /**
  * ParticipantsPanel
@@ -293,7 +294,9 @@ export default function ParticipantsPanel({
     } catch {}
     return null;
   }
-  const remote = participants.filter((p) => p && p.identity !== localIdentity);
+  // The Owner, Hosts and Moderators first, then everyone else as they came:
+  // during a screen share this list is where they are found (rolePins.ts).
+  const remote = rolesFirst(participants.filter((p) => p && p.identity !== localIdentity), ownerUserId);
   const q = filter.trim().toLowerCase();
   const filtered = q
     ? remote.filter((p) => ((p.name || p.identity || '').toLowerCase().includes(q)))

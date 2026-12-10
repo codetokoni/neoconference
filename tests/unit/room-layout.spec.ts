@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { enlargedTileGone } from "../../src/components/conference/roomLayout";
-import { pinRoleOf, rolePins, showPinnedRow } from "../../src/components/conference/rolePins";
+import { pinRoleOf, rolePins, rolesFirst, showPinnedRow } from "../../src/components/conference/rolePins";
 
 /**
  * The meeting room's layout on a computer: the toolbar's own band, tile
@@ -958,9 +958,28 @@ test("pinned: Owner, then Hosts, then Moderators; one role keeps the order it ca
   expect(pinRoleOf({ identity: "user_o#3", metadata: "not json" })).toBeNull();
   // Only you would be left in the main area: no row.
   expect(showPinnedRow({ pinned: 1, rest: [{ identity: "me#1", isLocal: true }], sharing: false })).toBe(false);
-  expect(showPinnedRow({ pinned: 1, rest: [{ identity: "me#1", isLocal: true }], sharing: true })).toBe(true);
   expect(showPinnedRow({ pinned: 1, rest: [{ identity: "user_b#1", isLocal: false }], sharing: false })).toBe(true);
   expect(showPinnedRow({ pinned: 0, rest: [{ identity: "user_b#1", isLocal: false }], sharing: false })).toBe(false);
+  // A shared screen is the main view: no row, so the share has the room.
+  expect(showPinnedRow({ pinned: 1, rest: [{ identity: "me#1", isLocal: true }], sharing: true })).toBe(false);
+  expect(showPinnedRow({ pinned: 3, rest: [{ identity: "user_b#1", isLocal: false }], sharing: true })).toBe(false);
+});
+
+test("People order: Owner, then Hosts, then Moderators, then everyone else as they came", () => {
+  const ids = (people: Person[], ownerUserId: string | null = null) => rolesFirst(people, ownerUserId).map((p) => p.identity);
+  expect(ids([me, mod2, ben, mod1, host, ada, owner])).toEqual([
+    "user_o#1",
+    "user_h#1",
+    "user_m2#1",
+    "user_m1#1",
+    "me#1",
+    "user_b#1",
+    "user_a#1",
+  ]);
+  // Nobody with a role: the order is untouched.
+  expect(ids([ben, ada, me])).toEqual(["user_b#1", "user_a#1", "me#1"]);
+  // The owner found by the room's ownerUserId comes first too.
+  expect(ids([ben, { identity: "user_o#2", name: "Olu", metadata: md("host") }, host], "user_o")).toEqual(["user_o#2", "user_h#1", "user_b#1"]);
 });
 
 type Track = {
@@ -1150,20 +1169,28 @@ test("on a computer, a camera that is off is still a pinned tile, with its name"
   expect(errors).toEqual([]);
 });
 
-test("on a computer, a screen share is the main view under the row, and an enlarged tile leaves the row alone", async ({ page }) => {
+test("on a computer, a shared screen takes the row's place; Back to gallery and an enlarged tile keep the row", async ({ page }) => {
   const errors = await load(page);
   await renderDesktop(page);
-  // The owner shares: LiveKit's rule enlarges the share; the row stays.
+  // The row is there before anyone shares.
+  await desktop(page, [me, ben, owner, mod1, ada]);
+  const before = await page.locator("[data-neo-pinned-row]").boundingBox();
+  expect(before).not.toBeNull();
+  // The owner shares: LiveKit's rule enlarges the share, and the row steps
+  // aside so the share has the room; the Owner and Moderator are in the
+  // side column with everyone else.
   await desktop(page, [me, ben, owner, mod1, ada], { shares: [owner.identity], focus: "user_o#1:screen_share" });
   let layout = await desktopLayout(page);
-  expect(layout.row).toEqual(["user_o#1=owner", "user_m1#1=moderator"]);
+  expect(layout.row).toBeNull();
   expect(layout.focus).toEqual(["user_o#1:screen_share"]);
-  expect(layout.carousel).toEqual(["me#1:camera", "user_b#1:camera", "user_a#1:camera"]);
-  const [rowBox, focusBox] = await Promise.all([
-    page.locator("[data-neo-pinned-row]").boundingBox(),
-    page.locator(".neo-focus-wrapper").boundingBox(),
-  ]);
-  expect(rowBox!.y + rowBox!.height).toBeLessThanOrEqual(focusBox!.y + 0.5);
+  expect(layout.carousel).toEqual(["me#1:camera", "user_b#1:camera", "user_o#1:camera", "user_m1#1:camera", "user_a#1:camera"]);
+  // The share starts where the row did.
+  const focusBox = await page.locator(".neo-focus-wrapper").boundingBox();
+  expect(focusBox!.y).toBeLessThanOrEqual(before!.y + 0.5);
+  // Back to gallery during the share: the gallery has its row again.
+  await desktop(page, [me, ben, owner, mod1, ada], { shares: [owner.identity] });
+  layout = await desktopLayout(page);
+  expect(layout.row).toEqual(["user_o#1=owner", "user_m1#1=moderator"]);
   // A viewer enlarges Ben on their own screen: the row is as it was.
   await desktop(page, [me, ben, owner, mod1, ada], { focus: "user_b#1:camera" });
   layout = await desktopLayout(page);
@@ -1266,7 +1293,7 @@ test("on a phone, the Owner, Hosts and Moderators are a row above the grid, labe
   expect(errors).toEqual([]);
 });
 
-test("on a phone, a screen share stays the main view, under the pinned row", async ({ page }) => {
+test("on a phone, a screen share is the main view with no row above it; the Owner and Moderator are in the grid", async ({ page }) => {
   const errors = await load(page);
   await renderPhoneGrid(page);
   await phoneRowStyles(page);
@@ -1278,15 +1305,17 @@ test("on a phone, a screen share stays the main view, under the pinned row", asy
     ];
   });
   await render(page, [me, ben, owner, mod1]);
-  await expect.poll(() => phoneRow(page)).toEqual(["user_o#1=OWNER", "user_m1#1=MODERATOR"]);
-  const order = await page.evaluate(() => {
-    const row = document.querySelector("[data-neo-pinned-row]")!.getBoundingClientRect();
+  await expect.poll(() => page.evaluate(() => !!Array.from(document.querySelectorAll("div")).find((d) => d.textContent?.startsWith("Sharing ·")))).toBe(true);
+  expect(await phoneRow(page)).toBeNull();
+  const layout = await page.evaluate(() => {
     const label = Array.from(document.querySelectorAll("div")).filter((d) => d.textContent?.startsWith("Sharing ·")).at(-1)!;
     const share = label.previousElementSibling!.getBoundingClientRect();
     const grid = document.querySelector("[data-place]")!.getBoundingClientRect();
-    return { rowAboveShare: row.bottom <= share.top + 0.5, shareAboveGrid: share.bottom <= grid.top + 0.5 };
+    const inGrid = Array.from(document.querySelectorAll("[data-place] [data-lk-participant-identity]")).map((t) => t.getAttribute("data-lk-participant-identity"));
+    return { shareAboveGrid: share.bottom <= grid.top + 0.5, inGrid };
   });
-  expect(order).toEqual({ rowAboveShare: true, shareAboveGrid: true });
+  expect(layout.shareAboveGrid).toBe(true);
+  expect(layout.inGrid).toEqual(expect.arrayContaining(["user_o#1", "user_m1#1", "user_b#1"]));
   expect(errors).toEqual([]);
 });
 
