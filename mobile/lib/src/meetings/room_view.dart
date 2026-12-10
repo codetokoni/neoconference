@@ -56,11 +56,7 @@ class PersonView {
   /// Their place in the row pinned at the top of everyone's meeting: 0 the
   /// Owner, 1 a Host, 2 a Moderator; null for everyone else. From the role
   /// the server puts in their metadata, so every screen agrees.
-  int? get pinRank => switch (role) {
-        'host' => owner ? 0 : 1,
-        'cohost' => 2,
-        _ => null,
-      };
+  int? get pinRank => pinRankOf(role, owner: owner);
 
   /// This person as their tile in the pinned row: their face, not their
   /// screen, which is the main view below the row.
@@ -93,7 +89,30 @@ class PersonView {
 /// A role as LiveKit carries it ('host', 'cohost', 'attendee', 'guest'), as
 /// people read it. 'cohost' is a Moderator on every screen (#462); spelling
 /// the wire value out showed "Cohost".
+/// The place of a role in the pinned row and at the top of the people
+/// list: 0 the Owner, 1 a Host, 2 a Moderator; null for everyone else.
+int? pinRankOf(String? role, {bool owner = false}) => switch (role) {
+      'host' => owner ? 0 : 1,
+      'cohost' => 2,
+      _ => null,
+    };
+
+/// Everyone, with the Owner, then Hosts, then Moderators first, then
+/// everyone else in the order given (the web's People panel does the same).
+List<T> rolesFirst<T>(List<T> people, int? Function(T) rankOf) {
+  final ranked = [
+    for (var i = 0; i < people.length; i++) (person: people[i], rank: rankOf(people[i]), at: i),
+  ];
+  // List.sort is not stable: ties go by their place in the list.
+  ranked.sort((a, b) {
+    final byRank = (a.rank ?? 3).compareTo(b.rank ?? 3);
+    return byRank != 0 ? byRank : a.at.compareTo(b.at);
+  });
+  return [for (final r in ranked) r.person];
+}
+
 String wireRoleLabel(String role) => switch (role) {
+      'owner' => 'Owner',
       'host' => 'Host',
       'cohost' => 'Moderator',
       'attendee' => 'Attendee',
@@ -246,8 +265,15 @@ class RoomView {
   /// share. With only this device left there (a host alone, or a host and
   /// you in a call of two) the row would shrink the host to a strip above
   /// your own face; the ordinary layout shows everyone instead.
+  ///
+  /// The stage also leaves it out while a shared screen is the big view
+  /// ([shareOnStage]): the row took a band off the top of the share.
   bool get showsPinnedRow =>
       rolePinned.isNotEmpty && _mainPeople.any((p) => !p.isMe || p.sharing);
+
+  /// A shared screen is the big tile of the speaker view: someone is
+  /// sharing and nobody is pinned to the big tile on this screen.
+  bool get shareOnStage => pinned == null && people.any((p) => p.sharing);
 
   /// The meeting as the main area below the pinned row sees it.
   RoomView get mainArea => showsPinnedRow ? _withPeople(_mainPeople) : this;

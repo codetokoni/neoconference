@@ -4,6 +4,7 @@ import 'package:neoconference/src/design/brand.dart';
 import 'package:neoconference/src/design/components.dart';
 import 'package:neoconference/src/design/tokens.dart';
 import 'package:neoconference/src/meetings/room_view.dart';
+import 'package:neoconference/src/room/room_widgets.dart' show listedRoleOf;
 import 'package:neoconference/src/screens/meeting_stage.dart';
 
 /// The Owner, Hosts and Moderators are pinned in a row at the top of the
@@ -81,6 +82,30 @@ void main() {
       final room = view([me, sharing]);
       expect(room.showsPinnedRow, isTrue);
       expect(room.mainArea.focus?.id, 'olu#1');
+    });
+
+    test('a share is on the stage while nobody is pinned on this screen', () {
+      const sharing = PersonView(id: 'olu#1', name: 'Olu', role: 'host', owner: true, sharing: true);
+      expect(view([me, ada, sharing]).shareOnStage, isTrue);
+      expect(view([me, ada, sharing], pinnedId: 'ada#1').shareOnStage, isFalse);
+      expect(view([me, ada, olu]).shareOnStage, isFalse);
+    });
+
+    test('"In the meeting" names the Owner, Hosts and Moderators, and nobody else\'s role', () {
+      expect(listedRoleOf('{"role":"host","owner":true}'), 'owner');
+      expect(wireRoleLabel(listedRoleOf('{"role":"host","owner":true}')!), 'Owner');
+      expect(listedRoleOf('{"role":"host"}'), 'host');
+      expect(listedRoleOf('{"role":"cohost"}'), 'cohost');
+      expect(listedRoleOf('{"role":"attendee"}'), isNull);
+      expect(listedRoleOf('{"role":"attendee","owner":true}'), isNull);
+      expect(listedRoleOf(null), isNull);
+      expect(listedRoleOf('not json'), isNull);
+    });
+
+    test('people in order: Owner, Hosts, Moderators, then everyone else as they came', () {
+      expect(ids(rolesFirst([me, mo, ada, mia, hana, ben, olu], (PersonView p) => p.pinRank)),
+          ['olu#1', 'hana#1', 'mo#1', 'mia#1', 'me', 'ada#1', 'ben#1']);
+      expect(ids(rolesFirst([ben, ada, me], (PersonView p) => p.pinRank)), ['ben#1', 'ada#1', 'me']);
     });
   });
 
@@ -216,7 +241,7 @@ void main() {
       expect(rowOrder(tester), ['olu#1', 'hana#1', 'mo#1', 'mia#1']);
     });
 
-    testWidgets('a screen share stays the main view, under the row, and the row shows the sharer\'s face', (tester) async {
+    testWidgets('a shared screen gets the whole stage: no row above it, the roles in the filmstrip', (tester) async {
       final sharing = PersonView(
         id: 'olu#1',
         name: 'Olu',
@@ -226,24 +251,40 @@ void main() {
         video: Container(key: const ValueKey('olu-screen'), color: Colors.blue),
         camera: Container(key: const ValueKey('olu-camera'), color: Colors.green),
       );
+      // Before anyone shares: the row, and the big tile below it.
+      await pump(tester, view([me, ada, olu, mo]));
+      final rowHeight = tester.getRect(row).height;
+      final bigTopUnderRow = tester.getRect(find.byKey(const ValueKey('focus:ada#1'))).top;
+
       await pump(tester, view([me, ada, sharing, mo]));
+      expect(tester.takeException(), isNull);
       final big = find.byKey(const ValueKey('focus:olu#1'));
       expect(big, findsOneWidget, reason: 'the share is the big tile');
       expect(find.descendant(of: big, matching: find.byKey(const ValueKey('olu-screen'))), findsOneWidget);
-      expect(find.descendant(of: pinTile('olu#1'), matching: find.byKey(const ValueKey('olu-camera'))), findsOneWidget);
-      expect(find.descendant(of: pinTile('olu#1'), matching: find.byKey(const ValueKey('olu-screen'))), findsNothing);
-      expect(tester.getRect(row).bottom, lessThanOrEqualTo(tester.getRect(big).top));
+      expect(row, findsNothing);
+      // The share moves up by the row's height: it has the whole stage.
+      expect(tester.getRect(big).top, lessThanOrEqualTo(bigTopUnderRow - rowHeight + 0.5));
+      // The moderator is in the filmstrip with everyone else.
+      expect(find.byKey(const ValueKey('mo#1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ada#1')), findsOneWidget);
+
+      // A speaker change does not bring the row back or move the share.
+      await pump(tester, view([me, const PersonView(id: 'ada#1', name: 'Ada', role: 'attendee', speaking: true), sharing, mo]));
+      expect(find.byKey(const ValueKey('focus:olu#1')), findsOneWidget);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('during a share, the grid view or a pin on this screen brings the row back', (tester) async {
+      const sharing = PersonView(id: 'olu#1', name: 'Olu', role: 'host', owner: true, sharing: true);
+      await pump(tester, view([me, ada, sharing, mo, ben]));
+      expect(row, findsNothing);
+      await tester.tap(find.byTooltip('Grid view'));
+      await tester.pumpAndSettle();
       expect(rowOrder(tester), ['olu#1', 'mo#1']);
 
-      // A speaker change does not move the share or the row.
-      room(String? speaking) => view([
-            me,
-            PersonView(id: 'ada#1', name: 'Ada', role: 'attendee', speaking: speaking == 'ada'),
-            sharing,
-            mo,
-          ]);
-      await pump(tester, room('ada'));
-      expect(find.byKey(const ValueKey('focus:olu#1')), findsOneWidget);
+      // Pinning Ben: Ben is the big tile, not the share, so the row is up.
+      await pump(tester, view([me, ada, sharing, mo, ben], pinnedId: 'ben#1'));
+      expect(find.byKey(const ValueKey('focus:ben#1')), findsOneWidget);
       expect(rowOrder(tester), ['olu#1', 'mo#1']);
     });
 
