@@ -10,8 +10,9 @@ export interface TranscriptLine {
 
 /**
  * The server's transcript plus any sentence this page heard that the server
- * does not have yet (pages send theirs every 10 s, and the server stops
- * keeping new ones once a meeting reaches its cap). Oldest first, each once.
+ * does not have yet (pages send theirs every 10 s), or that this page loaded
+ * before the server dropped it to make room in a long meeting. Oldest first,
+ * each once.
  */
 export function mergeTranscript(server: readonly TranscriptLine[], local: readonly TranscriptLine[]): TranscriptLine[] {
   const seen = new Set(server.map((l) => l.id));

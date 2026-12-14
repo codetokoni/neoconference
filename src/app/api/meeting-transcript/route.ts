@@ -49,9 +49,10 @@ async function inMeetingNow(room: string, userId: string): Promise<boolean> {
 }
 
 /**
- * GET /api/meeting-transcript?room=<livekit room>
+ * GET /api/meeting-transcript?room=<livekit room>[&since=<ms>]
  *
- * The whole caption transcript so far, to read, copy or download in the
+ * The whole caption transcript so far (with `since`, only what was stored
+ * after that time, for a page that already has the rest), to read, copy or download in the
  * meeting. Only for someone in the meeting right now: it is what they could
  * hear, and it stays out of reach of anyone who merely knows the room's name.
  */
@@ -59,8 +60,10 @@ export async function GET(req: Request) {
   const { userId } = await auth();
   if (!userId) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
 
-  const room = cleanRoom(new URL(req.url).searchParams.get("room"));
+  const url = new URL(req.url);
+  const room = cleanRoom(url.searchParams.get("room"));
   if (!room) return NextResponse.json({ ok: false, error: "room required" }, { status: 400 });
+  const since = Math.max(0, Number(url.searchParams.get("since")) || 0);
 
   let inside = false;
   try {
@@ -76,9 +79,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "The transcript is for people in the meeting." }, { status: 403 });
   }
 
-  const { rows, full } = await meetingTranscript(room);
+  const { rows, trimmed } = await meetingTranscript(room, since);
   return NextResponse.json(
-    { ok: true, full, lines: rows.map((r) => ({ id: r.id, speaker: r.speaker, text: r.text, ts: r.ts })) },
+    { ok: true, trimmed, lines: rows.map((r) => ({ id: r.id, speaker: r.speaker, text: r.text, ts: r.ts })) },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

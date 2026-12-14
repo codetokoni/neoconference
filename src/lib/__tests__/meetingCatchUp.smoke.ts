@@ -106,11 +106,12 @@ async function main() {
     assert.equal((await ask("xx")).status, 400);
   });
 
-  await t("a meeting's transcript stops growing at its cap", async () => {
+  await t("a meeting's transcript never grows past its cap, and the newest sentence is still kept", async () => {
+    const { MAX_SEGMENTS, PRUNE_SEGMENTS } = await import("../meetingTranscript");
     const big = "big-room";
     const key = `neo:meeting:tx:${big}`;
     const fill: Record<string, string> = {};
-    for (let i = 0; i < 4000; i++) fill[`x${i}`] = JSON.stringify({ s: "", t: "x", ts: 1 });
+    for (let i = 0; i < MAX_SEGMENTS; i++) fill[`x${i}`] = JSON.stringify({ s: "", t: "x", ts: 1 + i });
     await kv.hset(key, fill);
     const res = await ingest.POST(
       new Request(`https://www.neoconference.app/api/meeting-transcript?room=${big}`, {
@@ -119,8 +120,10 @@ async function main() {
         body: JSON.stringify({ segments: [{ id: "new", speaker: "A", text: "one more" }] }),
       }),
     );
-    assert.equal(((await res.json()) as { added: number }).added, 0);
-    assert.equal(await kv.hlen(key), 4000);
+    assert.equal(((await res.json()) as { added: number }).added, 1);
+    // The kept sentences, the new one and the "older ones dropped" marker.
+    assert.equal(await kv.hlen(key), MAX_SEGMENTS - PRUNE_SEGMENTS + 2);
+    assert.ok(await kv.hget(key, "new"));
   });
 
   console.log(`\n${n} checks passed`);
