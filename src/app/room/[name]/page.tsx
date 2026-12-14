@@ -47,7 +47,6 @@ import {
 import LiveCaptions from "@/components/LiveCaptions";
 import MeetingCatchUp from "@/components/MeetingCatchUp";
 import MeetingScribe from "@/components/MeetingScribe";
-import MeetingTranscript from "@/components/MeetingTranscript";
 import CaptionsToggle from "@/components/CaptionsToggle";
 import LiveTranslation from "@/components/LiveTranslation";
 import ReactionsBar from "@/components/ReactionsBar";
@@ -1303,7 +1302,6 @@ function RoomContainer({
           />
           <LiveTranslation />
           <MeetingCatchUp />
-          <MeetingTranscript />
           <DesktopMoreMenu />
 
           <div className="self-stretch w-px bg-white/15" aria-hidden />
