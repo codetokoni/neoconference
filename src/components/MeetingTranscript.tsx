@@ -17,6 +17,9 @@ const PANEL_BTN_CLASS =
   "inline-flex items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1.5 text-xs text-white hover:bg-white/10 disabled:opacity-50";
 
 const REFRESH_MS = 10_000;
+// Each refresh asks only for sentences stored since the newest one this page
+// has, less this overlap for a sentence another server stored a moment late.
+const OVERLAP_MS = 60_000;
 const LOCAL_MAX = 20_000;
 
 /**
@@ -77,8 +80,9 @@ async function copyText(text: string): Promise<boolean> {
 
 /** The full captions so far, refreshed every 10 s while shown. */
 export function FullCaptions({ roomName, heard }: { roomName: string; heard: readonly TranscriptLine[] }) {
-  const [server, setServer] = useState<TranscriptLine[]>([]);
-  const [full, setFull] = useState(false);
+  const server = useRef<TranscriptLine[]>([]);
+  const [serverLines, setServerLines] = useState<TranscriptLine[]>([]);
+  const [trimmed, setTrimmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState<string | null>(null);
@@ -87,15 +91,24 @@ export function FullCaptions({ roomName, heard }: { roomName: string; heard: rea
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/meeting-transcript?room=${encodeURIComponent(roomName)}`, { cache: "no-store" });
-      const data = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; full?: boolean; lines?: TranscriptLine[] };
+      // A day-long meeting has thousands of sentences: after the first load,
+      // fetch only the new ones and add them to what this page already has.
+      const newest = server.current.reduce((m, l) => Math.max(m, l.ts), 0);
+      const since = newest ? `&since=${newest - OVERLAP_MS}` : "";
+      const r = await fetch(`/api/meeting-transcript?room=${encodeURIComponent(roomName)}${since}`, { cache: "no-store" });
+      const data = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; trimmed?: boolean; lines?: TranscriptLine[] };
       if (!r.ok || !data.ok) {
         setError(data.error || `The captions could not be loaded (${r.status}).`);
         return;
       }
       setError(null);
-      setServer(Array.isArray(data.lines) ? data.lines : []);
-      setFull(Boolean(data.full));
+      const got = Array.isArray(data.lines) ? data.lines : [];
+      const merged = mergeTranscript(server.current, got);
+      if (merged.length !== server.current.length || !newest) {
+        server.current = merged;
+        setServerLines(merged);
+      }
+      setTrimmed(Boolean(data.trimmed));
     } catch {
       setError("The captions could not be loaded. Check your connection.");
     } finally {
@@ -109,7 +122,7 @@ export function FullCaptions({ roomName, heard }: { roomName: string; heard: rea
     return () => clearInterval(timer);
   }, [load]);
 
-  const lines = useMemo(() => mergeTranscript(server, heard), [server, heard]);
+  const lines = useMemo(() => mergeTranscript(serverLines, heard), [serverLines, heard]);
   const text = useMemo(() => transcriptText(lines), [lines]);
 
   // Follow the newest sentence while the reader is at the bottom.
@@ -166,9 +179,10 @@ export function FullCaptions({ roomName, heard }: { roomName: string; heard: rea
           {error}
         </p>
       )}
-      {full && (
+      {trimmed && (
         <p className="text-xs text-amber-200/90">
-          This meeting&apos;s saved captions are full. What you heard yourself since then is still included here.
+          This meeting is very long, so only about its latest day of captions is kept. Everything this page has loaded
+          or heard is still here.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

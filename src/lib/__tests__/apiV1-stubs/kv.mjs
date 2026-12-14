@@ -79,7 +79,17 @@ const base = {
   async hget(k, f) { const v = (store.get(k) ?? {})[f]; return v == null ? null : de(v); },
   async hset(k, o) { store.set(k, { ...(store.get(k) ?? {}), ...o }); hashes.add(k); return 1; },
   async hsetnx(k, f, v) { const o = store.get(k) ?? {}; if (f in o) return 0; store.set(k, { ...o, [f]: structuredClone(v) }); return 1; },
-  async hgetall(k) { const o = store.get(k); return o && Object.keys(o).length ? Object.fromEntries(Object.entries(o).map(([f, v]) => [f, de(v)])) : null; },
+  async hgetall(k) { const o = store.get(k); return o && Object.keys(o).length ? sizeLimit(Object.fromEntries(Object.entries(o).map(([f, v]) => [f, de(v)]))) : null; },
+  // As Upstash: [next cursor, [field, value, field, value, ...]], cursor "0"
+  // when done. Pages of `count` fields, so a big hash is read in pieces.
+  async hscan(k, cursor, opts = {}) {
+    const entries = Object.entries(alive(k) ? store.get(k) ?? {} : {});
+    const from = Number(cursor) || 0;
+    const to = from + (opts.count ?? 10);
+    const page = entries.slice(from, to).flatMap(([f, v]) => [f, de(v)]);
+    globalThis.__kvHscanCalls = (globalThis.__kvHscanCalls ?? 0) + 1;
+    return [to >= entries.length ? "0" : String(to), sizeLimit(page)];
+  },
   async hlen(k) { return Object.keys(store.get(k) ?? {}).length; },
   async hincrby(k, f, by) { const o = { ...(store.get(k) ?? {}) }; o[f] = Number(o[f] ?? 0) + by; store.set(k, o); hashes.add(k); return o[f]; },
   async hdel(k, ...fields) {

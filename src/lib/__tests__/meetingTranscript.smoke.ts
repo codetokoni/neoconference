@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/__tests__/meetingTranscript.smoke.ts
 //
-// The room's Transcript panel: the whole caption transcript through the real
+// The meeting's full captions (What did I miss? → Full captions): the whole caption transcript through the real
 // GET /api/meeting-transcript, with KV, Clerk and LiveKit stood in for
 // (./apiV1-stubs). Only someone in the meeting right now may read it; the
 // text it copies is one "[hh:mm] Speaker: sentence" line per sentence.
@@ -25,7 +25,7 @@ const t = async (name: string, fn: () => Promise<void>) => {
 async function main() {
   const route = await import("../../app/api/meeting-transcript/route");
   const { mergeTranscript, transcriptText } = await import("../transcriptText");
-  const { MAX_SEGMENTS } = await import("../meetingTranscript");
+  const { MAX_SEGMENTS, PRUNE_SEGMENTS, meetingLines } = await import("../meetingTranscript");
   const { kv } = await import("../kv");
   const ROOM = "prayer-chain";
 
@@ -39,9 +39,10 @@ async function main() {
     );
     return res.status;
   }
-  async function read(room = ROOM) {
-    const res = await route.GET(new Request(`https://neolinguameet.com/api/meeting-transcript?room=${room}`));
-    return { status: res.status, body: (await res.json()) as { ok: boolean; error?: string; full?: boolean; lines?: Array<{ id: string; speaker: string; text: string; ts: number }> } };
+  async function read(room = ROOM, since?: number) {
+    const q = since ? `&since=${since}` : "";
+    const res = await route.GET(new Request(`https://neolinguameet.com/api/meeting-transcript?room=${room}${q}`));
+    return { status: res.status, body: (await res.json()) as { ok: boolean; error?: string; trimmed?: boolean; lines?: Array<{ id: string; speaker: string; text: string; ts: number }> } };
   }
 
   console.log("meeting transcript");
@@ -75,7 +76,7 @@ async function main() {
     g.__lkParticipants = { [ROOM]: [{ identity: "user_ada#tab1" }] };
     const r = await read();
     assert.equal(r.status, 200);
-    assert.equal(r.body.full, false);
+    assert.equal(r.body.trimmed, false);
     assert.deepEqual(
       r.body.lines!.map((l) => [l.id, l.speaker, l.text]),
       [
@@ -116,14 +117,75 @@ async function main() {
     assert.ok(Date.now() - started < 8000);
   });
 
-  await t("a full transcript says so", async () => {
+  await t("a day-long meeting: read in pieces, as one reply that big is refused", async () => {
     who("user_ada");
-    g.__lkParticipants = { big: [{ identity: "user_ada#1" }] };
-    for (let i = 0; i < MAX_SEGMENTS; i++) await kv.hsetnx("neo:meeting:tx:big", `b${i}`, JSON.stringify({ s: "", t: `line ${i}`, ts: i }));
-    const r = await read("big");
+    g.__lkParticipants = { long: [{ identity: "user_ada#1" }] };
+    const words = "We thank you Lord for this day and for every one of us here. ".repeat(2);
+    for (let i = 0; i < 3000; i++) await kv.hsetnx("neo:meeting:tx:long", `l${i}`, JSON.stringify({ s: "Ada", t: `${i} ${words}`, ts: 1_000 + i }));
+    (globalThis as { __kvMaxBytes?: number }).__kvMaxBytes = 300_000;
+    try {
+      await assert.rejects(kv.hgetall("neo:meeting:tx:long"), /max request size/);
+      const r = await read("long");
+      assert.equal(r.status, 200);
+      assert.equal(r.body.lines!.length, 3000);
+      assert.deepEqual([r.body.lines![0].id, r.body.lines![2999].id], ["l0", "l2999"]);
+      const forSummary = await meetingLines("long");
+      assert.equal(forSummary.length, 3000);
+      assert.match(forSummary[2999].text, /^Ada: 2999 We thank/);
+    } finally {
+      (globalThis as { __kvMaxBytes?: number }).__kvMaxBytes = undefined;
+    }
+  });
+
+  await t("since: only the sentences stored after that time", async () => {
+    who("user_ada");
+    g.__lkParticipants = { long: [{ identity: "user_ada#1" }] };
+    const r = await read("long", 1_000 + 2997);
     assert.equal(r.status, 200);
-    assert.equal(r.body.full, true);
-    assert.equal(r.body.lines!.length, MAX_SEGMENTS);
+    assert.deepEqual(r.body.lines!.map((l) => l.id), ["l2998", "l2999"]);
+  });
+
+  await t("at the cap the oldest are dropped, so a chain that never stops keeps its latest sentences", async () => {
+    who("user_ada");
+    g.__lkParticipants = { chain: [{ identity: "user_ada#1" }] };
+    assert.ok(MAX_SEGMENTS >= 20_000, "about a day of continuous speaking");
+    // Stored out of order, so dropping "the first ones found" is not the oldest.
+    const order = Array.from({ length: MAX_SEGMENTS }, (_, i) => (i * 7919) % MAX_SEGMENTS);
+    for (const i of order) await kv.hsetnx("neo:meeting:tx:chain", `c${i}`, JSON.stringify({ s: "", t: `line ${i}`, ts: 10_000 + i }));
+    const res = await route.POST(
+      new Request("https://neolinguameet.com/api/meeting-transcript?room=chain", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ segments: [{ id: "new1", speaker: "Ben", text: "Amen." }, { id: "__cut", speaker: "", text: "x" }] }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { added: number }).added, 1);
+    const r = await read("chain");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.trimmed, true);
+    const ids = r.body.lines!.map((l) => l.id);
+    assert.equal(ids.length, MAX_SEGMENTS - PRUNE_SEGMENTS + 1);
+    assert.equal(ids[0], `c${PRUNE_SEGMENTS}`, "the oldest kept is the first one not dropped");
+    assert.ok(!ids.includes(`c${PRUNE_SEGMENTS - 1}`));
+    assert.equal(ids[ids.length - 1], "new1");
+    assert.equal(r.body.lines!.filter((l) => l.id === "__cut").length, 0);
+  });
+
+  await t("a page cannot mark a meeting as trimmed by sending a sentence named like the marker", async () => {
+    who("user_ada");
+    g.__lkParticipants = { fresh: [{ identity: "user_ada#1" }] };
+    const res = await route.POST(
+      new Request("https://neolinguameet.com/api/meeting-transcript?room=fresh", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ segments: [{ id: "__cut", speaker: "", text: "x" }, { id: "f1", speaker: "", text: "Amen." }] }),
+      }),
+    );
+    assert.equal(((await res.json()) as { added: number }).added, 1);
+    const r = await read("fresh");
+    assert.equal(r.body.trimmed, false);
+    assert.deepEqual(r.body.lines!.map((l) => l.id), ["f1"]);
   });
 
   await t("copy text: one line per sentence with the time and speaker; local-only sentences added once", async () => {
