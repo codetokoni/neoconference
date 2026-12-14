@@ -12,7 +12,7 @@ import type { TranscriptLine } from "@/lib/catchUp";
  *   neo:meeting:tx:<room>   hash  segmentId → { s: speaker, t: text, ts }
  */
 
-const MAX_SEGMENTS = 4000;
+export const MAX_SEGMENTS = 4000;
 const TTL_SECONDS = 24 * 60 * 60;
 
 const txKey = (room: string) => `neo:meeting:tx:${room}`;
@@ -59,4 +59,33 @@ export async function meetingLines(room: string): Promise<TranscriptLine[]> {
     .filter((v) => v && typeof v.t === "string")
     .sort((a, b) => a.ts - b.ts);
   return rows.map((r, i) => ({ seq: i + 1, ts: r.ts, text: r.s ? `${r.s}: ${r.t}` : r.t }));
+}
+
+/** One sentence of the transcript, for reading or copying it whole. */
+export interface TranscriptRow {
+  id: string;
+  speaker: string;
+  text: string;
+  ts: number;
+}
+
+/**
+ * The whole transcript, oldest first, with each sentence's id so a page can
+ * add what it heard itself without repeating it. `full` once the meeting has
+ * reached the cap, after which later sentences are not kept.
+ */
+export async function meetingTranscript(room: string): Promise<{ rows: TranscriptRow[]; full: boolean }> {
+  const all = await kv.hgetall<Record<string, Stored | string>>(txKey(room));
+  if (!all) return { rows: [], full: false };
+  const rows: TranscriptRow[] = [];
+  for (const [id, v] of Object.entries(all)) {
+    try {
+      const r = typeof v === "string" ? (JSON.parse(v) as Stored) : v;
+      if (r && typeof r.t === "string") rows.push({ id, speaker: r.s ?? "", text: r.t, ts: Number(r.ts) || 0 });
+    } catch {
+      /* a damaged entry is skipped, not the whole transcript */
+    }
+  }
+  rows.sort((a, b) => a.ts - b.ts);
+  return { rows, full: rows.length >= MAX_SEGMENTS };
 }
