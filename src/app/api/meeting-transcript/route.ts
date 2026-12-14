@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
-import { addSegments, cleanRoom, type IncomingSegment } from "@/lib/meetingTranscript";
+import { RoomServiceClient } from "livekit-server-sdk";
+import { addSegments, cleanRoom, meetingTranscript, type IncomingSegment } from "@/lib/meetingTranscript";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,4 +32,53 @@ export async function POST(req: Request) {
 
   const added = await addSegments(room, segments);
   return NextResponse.json({ ok: true, added });
+}
+
+/** Is this account in the meeting right now (any of its tabs or devices)? */
+async function inMeetingNow(room: string, userId: string): Promise<boolean> {
+  const apiKey = process.env.LIVEKIT_API_KEY;
+  const apiSecret = process.env.LIVEKIT_API_SECRET;
+  const wsUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+  if (!apiKey || !apiSecret || !wsUrl) return false;
+  const svc = new RoomServiceClient(wsUrl, apiKey, apiSecret);
+  const people = await Promise.race([
+    svc.listParticipants(room),
+    new Promise<never>((_, no) => setTimeout(() => no(new Error("LiveKit did not answer")), 5000)),
+  ]);
+  return people.some((p) => (p.identity || "").split("#")[0] === userId);
+}
+
+/**
+ * GET /api/meeting-transcript?room=<livekit room>
+ *
+ * The whole caption transcript so far, to read, copy or download in the
+ * meeting. Only for someone in the meeting right now: it is what they could
+ * hear, and it stays out of reach of anyone who merely knows the room's name.
+ */
+export async function GET(req: Request) {
+  const { userId } = await auth();
+  if (!userId) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+
+  const room = cleanRoom(new URL(req.url).searchParams.get("room"));
+  if (!room) return NextResponse.json({ ok: false, error: "room required" }, { status: 400 });
+
+  let inside = false;
+  try {
+    inside = await inMeetingNow(room, userId);
+  } catch (e) {
+    console.error("[meeting-transcript] could not check who is in the meeting", room, e);
+    return NextResponse.json(
+      { ok: false, error: "We could not check that you are in this meeting. Try again in a moment." },
+      { status: 503 },
+    );
+  }
+  if (!inside) {
+    return NextResponse.json({ ok: false, error: "The transcript is for people in the meeting." }, { status: 403 });
+  }
+
+  const { rows, full } = await meetingTranscript(room);
+  return NextResponse.json(
+    { ok: true, full, lines: rows.map((r) => ({ id: r.id, speaker: r.speaker, text: r.text, ts: r.ts })) },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
