@@ -48,9 +48,13 @@ class CrashReports {
       await Firebase.initializeApp();
       final c = FirebaseCrashlytics.instance;
       await c.setCrashlyticsCollectionEnabled(true);
-      FlutterError.onError = c.recordFlutterFatalError;
+      // Non-fatal: these handlers catch the error and the app carries on.
+      // Marked fatal, every caught error counted as a crash — 372 "crashes"
+      // and 45% crash-free in the week to 2026-12-15 with not one real
+      // crash among them. Android's own crashes still come in as crashes.
+      FlutterError.onError = c.recordFlutterError;
       PlatformDispatcher.instance.onError = (error, stack) {
-        unawaited(c.recordError(error, stack, fatal: true));
+        unawaited(c.recordError(error, stack, fatal: false));
         return true;
       };
       final client = await clientDescription();
