@@ -1,7 +1,7 @@
 // src/app/api/events/[id]/route.ts
 // Owner-only PATCH for editable event metadata.
 // Whitelisted fields only: name, description, scheduledAt, visibility, password, waitingRoomEnabled,
-// feedbackContact and attendanceGroups (paid plans).
+// waitForHost, feedbackContact and attendanceGroups (paid plans).
 
 import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
@@ -48,6 +48,7 @@ export async function GET(
       endedAt: ev.endedAt ?? null,
       updatedAt: ev.updatedAt,
       waitingRoomEnabled: Boolean(ev.waitingRoomEnabled),
+      waitForHost: ev.waitForHost !== false,
       replayEnabled: ev.replayEnabled !== false,
       isLocked: Boolean(ev.isLocked),
       isPermanent: Boolean(ev.isPermanent),
@@ -108,6 +109,8 @@ export async function PATCH(
     patch.endPin = hashMeetingPassword(rawPin);
   }
   if (typeof body.waitingRoomEnabled === "boolean") patch.waitingRoomEnabled = body.waitingRoomEnabled;
+  // Off: people can join before anyone is in the meeting (the token route's gate).
+  if (typeof body.waitForHost === "boolean") patch.waitForHost = body.waitForHost;
   // Public replay: on by default; false keeps recordings to the hosts.
   if (typeof body.replayEnabled === "boolean") patch.replayEnabled = body.replayEnabled;
   // Phones open the link in the browser, without the app screen.

@@ -26,6 +26,8 @@ export default function EditMetadata({
     scheduledAt?: string;
     visibility: Visibility;
     waitingRoomEnabled: boolean;
+    /** People wait until someone is in the meeting (on unless turned off). */
+    waitForHost: boolean;
     /** Recordings on the public replay page for anyone with the link. */
     replayEnabled: boolean;
     /** Android phones stay in the browser for this meeting (no app screen). */
@@ -42,6 +44,7 @@ export default function EditMetadata({
   const [scheduledAt, setScheduledAt] = useState(toLocalInput(initial.scheduledAt));
   const [visibility, setVisibility] = useState<Visibility>(initial.visibility);
   const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(initial.waitingRoomEnabled);
+  const [waitForHost, setWaitForHost] = useState(initial.waitForHost);
   const [replayEnabled, setReplayEnabled] = useState(initial.replayEnabled);
   const [browserOnPhones, setBrowserOnPhones] = useState(initial.browserOnPhones);
   const [endPin, setEndPin] = useState("");
@@ -78,6 +81,7 @@ export default function EditMetadata({
         description,
         visibility,
         waitingRoomEnabled,
+        waitForHost,
         replayEnabled,
         browserOnPhones,
       };
@@ -195,6 +199,15 @@ export default function EditMetadata({
             className="accent-cyan-400"
           />
           Waiting room
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-300 mt-2" title="When on, people who open the link while nobody is in the meeting wait until someone arrives. Off lets them straight in.">
+          <input
+            type="checkbox"
+            checked={waitForHost}
+            onChange={(e) => setWaitForHost(e.target.checked)}
+            className="accent-cyan-400"
+          />
+          Wait for a host before people can join
         </label>
         <label className="flex items-center gap-2 text-sm text-slate-300 mt-2" title="When on, anyone with the link can watch this meeting's recordings on its replay page. Off keeps them to the hosts.">
           <input
