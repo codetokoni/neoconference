@@ -175,6 +175,7 @@ export default async function EventAdminPage({
               scheduledAt: ev.scheduledAt,
               visibility: ev.visibility,
               waitingRoomEnabled: ev.waitingRoomEnabled,
+              waitForHost: ev.waitForHost !== false,
               replayEnabled: ev.replayEnabled !== false,
               browserOnPhones: Boolean(ev.browserOnPhones),
               endPinIsSet: Boolean(ev.endPin),
