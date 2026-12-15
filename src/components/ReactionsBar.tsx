@@ -37,6 +37,10 @@ type Floating = { id: string; emoji: string; left: number };
 
 const TOPIC = 'neo-reactions';
 
+// Where the desktop 😊 button sits, and where the CC button goes above it.
+export const REACTIONS_BOTTOM = 'max(144px, 18%)';
+export const ABOVE_REACTIONS_BOTTOM = 'calc(max(144px, 18%) + 54px)';
+
 export default function ReactionsBar() {
   const room = useRoomContext();
   const [floats, setFloats] = useState<Floating[]>([]);
@@ -176,7 +180,10 @@ function DesktopPicker({ onSend }: { onSend: (k: ReactionKey) => void }) {
       style={{
         position: 'fixed',
         right: 18,
-        bottom: '18%',
+        // Never lower than just above the ✋ button (bottom 90, 44 tall):
+        // at 18% alone a laptop's shorter window put 😊 over ✋ and over
+        // the CC button, which sits above this one (CaptionsToggle).
+        bottom: REACTIONS_BOTTOM,
         zIndex: 70,
         display: 'flex',
         flexDirection: 'column',
