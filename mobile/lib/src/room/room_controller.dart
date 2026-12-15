@@ -20,6 +20,7 @@ import 'audio_routes.dart';
 import 'auto_rejoin.dart';
 import 'chat_poller.dart';
 import 'headset_keeper.dart';
+import 'join_report.dart';
 import 'meeting_drop.dart';
 import 'meeting_presence.dart';
 import 'phone_call_policy.dart';
@@ -785,6 +786,37 @@ class RoomController extends StateNotifier<RoomState> {
   AppLifecycleState? _appState;
   bool _disposed = false;
 
+  /// What this connection saw, for the server (join_report.dart). One per
+  /// ask to join; null once sent.
+  JoinReport? _joinReport;
+
+  JoinReport _newJoinReport({required bool rejoin}) {
+    final r = JoinReport(
+      slug: slug,
+      rejoin: rejoin,
+      send: (report) async {
+        final client = await clientDescription()
+            .timeout(const Duration(seconds: 2), onTimeout: () => null);
+        await api.post('/api/app/join-report', {...report, 'client': ?client});
+      },
+      counts: () {
+        if (!_roomUsed) return (people: null, tracks: null);
+        final people = room.remoteParticipants.values;
+        return (
+          people: people.length,
+          tracks: people.expand((p) => p.trackPublications.values).where((t) => t.subscribed).length,
+        );
+      },
+    )..start();
+    return r;
+  }
+
+  /// Sends the report, if one is open, with how it ended.
+  void _endJoinReport(String outcome) {
+    _joinReport?.finish(outcome);
+    _joinReport = null;
+  }
+
   late final _reconnectWatchdog = ReconnectWatchdog(onGiveUp: _giveUpReconnecting);
 
   late final _timeLimit = MeetingTimeLimit(
@@ -858,6 +890,8 @@ class RoomController extends StateNotifier<RoomState> {
     // An automatic rejoin is the same meeting carrying on; anything else
     // is a fresh ask, and has to get in before it can be dropped.
     if (!_autoRejoin.active) _wasIn = false;
+    _endJoinReport('replaced');
+    _joinReport = _newJoinReport(rejoin: _autoRejoin.active);
     state = state.copyWith(
       phase: JoinPhase.connecting,
       clearMessage: true,
@@ -867,11 +901,22 @@ class RoomController extends StateNotifier<RoomState> {
     try {
       await _resolveRole();
       final creds = await _token();
+      _joinReport?.step('token');
       if (creds == null) return; // A gate answered; the timer will retry.
       await _connect(creds['token'] as String, creds['wsUrl'] as String);
     } on ApiException catch (e) {
+      // A gate that lets them in later (waiting for the host, the waiting
+      // room) keeps the report open for the connection that follows.
+      const gates = {'wait_for_host', 'waiting_room', 'meeting_locked', 'room_full'};
+      final why = 'refused:${e.code}';
+      if (gates.contains(e.code)) {
+        _joinReport?.event(why);
+      } else {
+        _endJoinReport(why);
+      }
       _handleJoinRefusal(e);
     } catch (e) {
+      _endJoinReport('failed:${e.runtimeType}');
       // While rejoining by itself a failed try is expected, and one pop-up
       // per try every few seconds would be noise. The log keeps it.
       if (_autoRejoin.active) {
@@ -887,6 +932,7 @@ class RoomController extends StateNotifier<RoomState> {
   /// whole service is (its count lags a few seconds behind, so LiveKit can
   /// turn away someone the token route let in), otherwise could not join.
   Future<void> _connectFailed(Object e) async {
+    _endJoinReport('failed:${e.runtimeType}');
     final full = await serviceFullMessage(api);
     if (_disposed) return;
     state = full != null
@@ -1225,6 +1271,9 @@ class RoomController extends StateNotifier<RoomState> {
     _roomUsed = true;
     _listener = room.createListener();
     _wireEvents();
+    // Let in after waiting for a host: the report that was open is still
+    // this ask's; one that was sent already gets a successor.
+    _joinReport ??= _newJoinReport(rejoin: false);
     // Big-meeting receiving: this phone subscribes by itself
     // (_applyReceivePlan) to the people speaking and the tiles on screen.
     await room.connect(
@@ -1233,6 +1282,10 @@ class RoomController extends StateNotifier<RoomState> {
       connectOptions: ConnectOptions(autoSubscribe: !_receive.selective),
     );
     _wasIn = true;
+    _joinReport?.connected(
+      people: room.remoteParticipants.length,
+      selective: _receive.selective,
+    );
     // A new connection has its own subscriptions.
     _applier.reset();
     ShownTiles.instance.removeListener(_schedulePlan);
@@ -1318,8 +1371,10 @@ class RoomController extends StateNotifier<RoomState> {
     // switch that only claims to change this would be worse than not
     // offering it, so the preference is honoured here.
     await _applyJoinDefaults();
+    _joinReport?.step('defaults');
 
     await _loadChatHistory();
+    _joinReport?.step('chat');
     _startChatPolling();
     // Said out loud: a host arriving to a queue should hear about it, as the
     // web room chimes for it.
@@ -1401,16 +1456,19 @@ class RoomController extends StateNotifier<RoomState> {
       // are still in it, which is worse than showing nothing.
       ..on<RoomReconnectingEvent>((_) {
         if (_disposed) return;
+        _joinReport?.event('reconnecting');
         _reconnectWatchdog.reconnecting();
         state = state.copyWith(link: RoomLink.reconnecting);
       })
       ..on<RoomResumingEvent>((_) {
         if (_disposed) return;
+        _joinReport?.event('resuming');
         _reconnectWatchdog.reconnecting();
         state = state.copyWith(link: RoomLink.reconnecting);
       })
       ..on<RoomReconnectedEvent>((_) {
         if (_disposed) return;
+        _joinReport?.event('reconnected');
         _reconnectWatchdog.settled();
         state = state.copyWith(link: RoomLink.live);
         // The lock as it is now, which may have changed while away.
@@ -1447,6 +1505,10 @@ class RoomController extends StateNotifier<RoomState> {
         // Every report, not just the transitions: when "weak" never shows,
         // this says whether the server rated the link at all.
         debugPrint('[neo-room] connection quality ${e.connectionQuality.name}');
+        if (e.connectionQuality == ConnectionQuality.poor ||
+            e.connectionQuality == ConnectionQuality.lost) {
+          _joinReport?.event('quality:${e.connectionQuality.name}');
+        }
         _weakLink.report(e.connectionQuality);
       })
       ..on<TrackMutedEvent>((_) => _syncLocalMedia())
@@ -1509,6 +1571,7 @@ class RoomController extends StateNotifier<RoomState> {
     if (_disposed || state.link != RoomLink.reconnecting) return;
     debugPrint('[neo-room] gave up reconnecting after '
         '${_reconnectWatchdog.timeout.inSeconds}s');
+    _joinReport?.event('gave-up');
     _onDropped(describeDrop(DisconnectReason.reconnectAttemptsExceeded)!);
     unawaited(room.disconnect());
   }
@@ -1517,6 +1580,7 @@ class RoomController extends StateNotifier<RoomState> {
     if (_disposed) return;
     _reconnectWatchdog.settled();
     debugPrint('[neo-room] disconnected: ${e.reason}');
+    _endJoinReport('disconnected:${e.reason?.name ?? 'unknown'}');
     // Out of the meeting, however it happened. The controller lives on
     // behind "The meeting has ended" (or a rejoin), and its heartbeat
     // went on telling the server this phone was in the meeting — so
@@ -2315,6 +2379,7 @@ class RoomController extends StateNotifier<RoomState> {
   void _startChatPolling() {
     _lifecycle ??= AppLifecycleListener(onStateChange: (s) {
       _appState = s;
+      _joinReport?.event('app:${s.name}');
       _updateChatVisibility();
     });
     MeetingPresence.instance.inPip
@@ -2884,6 +2949,7 @@ class RoomController extends StateNotifier<RoomState> {
     // a meeting" notification never outlives the meeting. Ending it twice
     // is harmless; leaving it running is a lie in the status bar.
     _autoRejoin.stop();
+    _endJoinReport('left');
     // Leaving ends the sitting; joining again counts from the start, as
     // the web's countdown does.
     _timeLimit.cancel();
@@ -2895,6 +2961,7 @@ class RoomController extends StateNotifier<RoomState> {
   @override
   void dispose() {
     _disposed = true;
+    _endJoinReport('closed');
     _planTimer?.cancel();
     ShownTiles.instance.removeListener(_schedulePlan);
     _timerPoll?.cancel();
