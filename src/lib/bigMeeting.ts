@@ -15,8 +15,14 @@
 //
 //   microphones   only unmuted ones, at most MAX_AUDIO: the meeting's Hosts and
 //                 Moderators first, then whoever spoke or unmuted most recently.
-//                 Everyone may still speak; when someone unmutes or starts
-//                 speaking they are received within about half a second.
+//                 Everyone may still speak; when someone unmutes they are
+//                 received within about half a second. Starting to speak does
+//                 NOT bring in a microphone left out: LiveKit tells a browser
+//                 who is speaking only among the microphones it receives
+//                 (measured 2026-12-15, livekit-server 1.9: 16 unmuted, the
+//                 one receiving 10 was told of nobody else). So the cap must
+//                 be above the number of microphones open at once, or the
+//                 ones left out cannot be heard however long they talk.
 //   cameras       only those whose tile is on screen (or about to be), at most
 //                 MAX_VIDEO. Scrolled away, the stream is let go, not paused.
 //   screen shares always.
@@ -29,8 +35,13 @@
 
 /** From this many in the meeting, people join muted. */
 export const BIG_MEETING_AT = 50;
-/** Most microphones one browser receives at once. */
-export const MAX_AUDIO = 10;
+/**
+ * Most microphones one browser receives at once. 30 (was 10 until
+ * 2026-12-15): people join big meetings muted, so 30 open at once is rare,
+ * and 30 voices are about 1 Mbps, far below the video that overloaded
+ * phones on 23 November.
+ */
+export const MAX_AUDIO = 30;
 /** Most cameras one browser receives at once. */
 export const MAX_VIDEO = 25;
 

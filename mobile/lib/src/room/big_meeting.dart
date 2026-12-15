@@ -18,7 +18,12 @@ import 'package:flutter/widgets.dart';
 ///
 /// And joining a meeting of 50 or more (`joinMuted`), the microphone starts
 /// off; the person unmutes to speak.
-const maxAudio = 10;
+///
+/// 30 microphones (was 10 until 2026-12-15): LiveKit says who is speaking
+/// only among the microphones a phone receives, so one left out can never be
+/// brought in by speaking. People join big meetings muted, so 30 open at once
+/// is rare, and 30 voices are about 1 Mbps.
+const maxAudio = 30;
 
 /// Said when a big meeting brought this person in muted.
 const joinedMutedMessage =
