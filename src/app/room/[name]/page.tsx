@@ -48,6 +48,7 @@ import LiveCaptions from "@/components/LiveCaptions";
 import MeetingCatchUp from "@/components/MeetingCatchUp";
 import MeetingScribe from "@/components/MeetingScribe";
 import CaptionsToggle from "@/components/CaptionsToggle";
+import ConnectionReporter from "@/components/conference/ConnectionReporter";
 import LiveTranslation from "@/components/LiveTranslation";
 import ReactionsBar from "@/components/ReactionsBar";
 import ChatPanel from "@/components/ChatPanel";
@@ -1125,6 +1126,8 @@ function RoomContainer({
         <TileRoleBadges ownerUserId={ownerUserId} />
         <ApplyPrejoinChoices choices={choices} />
         <PresenceHeartbeat eventSlug={eventSlug} />
+        {/* Each LiveKit reconnect, and why, to the server (connectionReport.ts). */}
+        <ConnectionReporter slug={eventSlug} selective={receiveMode.receive === "selective"} />
         {/* Shown only while the browser is blocking the meeting's sound —
             as it can after joining straight from a notification, with no
             tap on the page yet. One tap starts it. */}
