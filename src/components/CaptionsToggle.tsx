@@ -28,6 +28,7 @@ import { useRoomContext, useLocalParticipant, useParticipants } from '@livekit/c
 import { RoomEvent } from 'livekit-client';
 import { createPortal } from 'react-dom';
 import { usePhoneStatusSlot } from '@/components/conference/phoneStatusSlot';
+import { ABOVE_REACTIONS_BOTTOM } from '@/components/ReactionsBar';
 
 // How long to wait for the captions worker to join after a host clicks
 // ON before surfacing "worker did not join" as a warning. Railway
@@ -303,7 +304,12 @@ export default function CaptionsToggle({ roomRole, roomName, eventSlug }: Props)
   })();
 
   const pill = (
-    <div className={phoneSlot ? "relative flex items-center gap-1" : "fixed bottom-36 right-4 z-50 flex items-center gap-1"}>
+    // Desktop: above the 😊 button. At a fixed bottom-36 it sat exactly
+    // where 😊 lands in a laptop-height window (18% of ~800px), hidden.
+    <div
+      className={phoneSlot ? "relative flex items-center gap-1" : "fixed right-4 z-50 flex items-center gap-1"}
+      style={phoneSlot ? undefined : { bottom: ABOVE_REACTIONS_BOTTOM }}
+    >
       <button
         type="button"
         data-room-chrome="true"
