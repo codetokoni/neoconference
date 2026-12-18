@@ -197,6 +197,22 @@ async function main() {
     p2Url = by.get(2)!.photo!;
   });
 
+  await t("the media server can't say who is broadcasting: whoever has joined counts as live, nobody else", async () => {
+    // fetch throws here, as when AMS answered every REST call with 403
+    // (2026-12-18): boards must still try the cameras of people who joined.
+    g.__who = "user_mod";
+    const before = await board("falf");
+    assert.equal(before.filter((p) => (p as { live?: boolean }).live).length, 0, "nobody joined yet");
+    const entry = (await codes.listCodes("falf")).find((c) => c.slot === 2)!;
+    const claim = await codes.claimCode("falf", entry.code, "device-a", async () => false);
+    assert.equal(claim.ok, true);
+    const ps = (await board("falf")) as { slot: number; live: boolean; claimed: boolean }[];
+    const by = new Map(ps.map((p) => [p.slot, p]));
+    assert.equal(by.get(2)!.claimed, true);
+    assert.equal(by.get(2)!.live, true, "joined: live, so the board opens their video");
+    assert.equal(ps.filter((p) => p.live).length, 1, "only the one who joined");
+  });
+
   await t("signed in: the photo route serves the picture as an image", async () => {
     const res = await photoGet(p2Url);
     assert.equal(res.status, 200);

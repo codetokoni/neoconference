@@ -106,8 +106,12 @@ export async function GET(req: Request) {
       subs.filter((b) => b.status === "broadcasting").map((b) => b.streamId),
     );
     subsFetched = true;
-  } catch {
-    /* AMS unreachable — report the roster with nobody live rather than 500 */
+  } catch (e) {
+    // AMS unreachable or refusing its REST API (a 403 for every request on
+    // 2026-12-18): we can't tell who is broadcasting. Rather than show
+    // everyone dark, anyone who has joined counts as live, so boards try
+    // their video (a camera that isn't on is retried at most every 15 s).
+    console.warn("[video/room] AMS live list failed", r, (e as Error).message);
   }
 
   // Self-heal a stale featured pointer whose publisher has gone away without
@@ -169,7 +173,7 @@ export async function GET(req: Request) {
       name: c.name,
       code: c.code,
       streamId: c.streamId,
-      live: liveIds.has(c.streamId) && !signedOut.has(c.code),
+      live: (subsFetched ? liveIds.has(c.streamId) : claimed.has(c.code)) && !signedOut.has(c.code),
       claimed: claimed.has(c.code),
       signedOut: signedOut.has(c.code),
       // Roster meta (country, condition, contact, …) travels through so
