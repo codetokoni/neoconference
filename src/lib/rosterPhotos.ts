@@ -49,6 +49,17 @@ export async function getRosterPhoto(room: string, slot: number): Promise<Stored
   return parse(await kv.hget(rosterPhotosKey(room), String(slot)));
 }
 
+/**
+ * Whether screens show roster photos at all. Off since 2026-12-18 (the
+ * owner asked for none on any screen); photos are still stored with each
+ * upload, so ROSTER_PHOTOS_ON_SCREENS=1 brings them back everywhere at once.
+ * Off, the boards and the on-air state carry no photo link, and every
+ * screen shows what it shows for someone without a photo.
+ */
+export function rosterPhotosShown(): boolean {
+  return process.env.ROSTER_PHOTOS_ON_SCREENS?.trim() === "1";
+}
+
 /** Where a slot's photo is shown from. */
 export function rosterPhotoUrl(room: string, slot: number, p: StoredPhoto): string {
   return `/api/video/room/photo?room=${encodeURIComponent(room)}&slot=${slot}&v=${p.v}`;
@@ -56,6 +67,7 @@ export function rosterPhotoUrl(room: string, slot: number, p: StoredPhoto): stri
 
 /** The photo of whoever streams as `streamId` in the room, as its URL; undefined when none. */
 export async function photoUrlForStream(room: string, streamId: string): Promise<string | undefined> {
+  if (!rosterPhotosShown()) return undefined;
   try {
     const c = (await listCodes(room)).find((x) => x.streamId === streamId);
     if (!c) return undefined;

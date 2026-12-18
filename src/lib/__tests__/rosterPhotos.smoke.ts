@@ -27,6 +27,9 @@ g.__users = {
   user_admin: { emails: ["admin@example.com"] },
   user_mod: { emails: ["moderator@example.com"] },
 };
+// Screens show roster photos here; the last check turns them off (the
+// production default since 2026-12-18).
+process.env.ROSTER_PHOTOS_ON_SCREENS = "1";
 // The media server is not here: the boards report nobody live.
 globalThis.fetch = (async () => {
   throw new Error("offline in tests");
@@ -358,6 +361,35 @@ async function main() {
     assert.equal(res.status, 200);
     assert.deepEqual(await stored("falf"), {});
     for (const k of keys) assert.ok(!inBucket(k), k);
+  });
+
+  await t("photos off on screens (the default): still stored, but no board, on-air state or photo link shows one", async () => {
+    await upload("falf", first, "FALF_AWARDS.docx", DOCX);
+    assert.equal(Object.keys(await stored("falf")).length, 3, "the upload still keeps them");
+    const who = g.__who;
+    g.__who = "user_mod";
+    const on = await board("falf");
+    const url = on.find((p) => p.slot === 2)!.photo!;
+    assert.ok(url, "on: the board carries it");
+
+    delete process.env.ROSTER_PHOTOS_ON_SCREENS;
+    try {
+      const off = await board("falf");
+      assert.ok(off.every((p) => p.photo === undefined), "off: no photo on any participant");
+      assert.equal(off.find((p) => p.slot === 2)!.meta?.country, "Nigeria", "name and country still there");
+      assert.equal((await photoGet(url)).status, 404, "off: the photo link answers 404, even signed in");
+      const res = await feature.POST(
+        new Request(`${BASE}/api/video/feature?room=falf`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ streamId: off.find((p) => p.slot === 2)!.streamId, label: "Arum David" }),
+        }),
+      );
+      assert.equal((await res.json()).featured.photo, undefined, "off: on air carries no photo");
+    } finally {
+      process.env.ROSTER_PHOTOS_ON_SCREENS = "1";
+      g.__who = who;
+    }
   });
 
   await t("a broken .docx is refused with the reason, and nothing is named", async () => {
