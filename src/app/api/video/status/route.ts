@@ -8,6 +8,8 @@ import {
   videoChannelForRoom,
   SIMULCAST_MAIN,
   featuredKey,
+  isAmsRefusal,
+  type AmsBroadcast,
   type FeaturedState,
 } from "@/lib/simulcast";
 import { roomMainTrack } from "@/lib/participantCodes";
@@ -35,8 +37,17 @@ export async function GET(req: Request) {
   const channels = channelsForRoom(room);
 
   try {
+    // The video server's API guard (11 Dec 2026) refuses the website the
+    // stream list for every room but the default one. Go on without it:
+    // the programme and the broadcaster are then judged from their HLS
+    // playlists (isSurelyBroadcasting), and nothing is written to AMS.
+    let refused = false;
     const [subs, featuredRaw, broadcaster] = await Promise.all([
-      fetchSubtracks(mainTrack),
+      fetchSubtracks(mainTrack).catch((e: unknown) => {
+        if (!isAmsRefusal(e)) throw e;
+        refused = true;
+        return [] as AmsBroadcast[];
+      }),
       kv.get<FeaturedState>(featuredKey(room)).catch(() => null),
       getBroadcaster(room),
     ]);
@@ -56,7 +67,7 @@ export async function GET(req: Request) {
       // And put it back in the group, so the next poll's WebRTC plays it
       // (an encoder reconnecting drops the link again; this keeps undoing
       // that). Awaited: work left running after the response never runs.
-      await relinkVideoSubtrackThrottled(room);
+      if (!refused) await relinkVideoSubtrackThrottled(room);
     }
 
     // Self-heal the room's AMS broadcast objects (wrapper + video
@@ -66,7 +77,7 @@ export async function GET(req: Request) {
     // that made the recording toggle fail after that. Fire in the
     // background (debounced 30s/room in the helper) so the status
     // poll itself never blocks on a create call.
-    if (subs.length === 0) {
+    if (subs.length === 0 && !refused) {
       ensureRoomBroadcastsInBackground(room);
     }
 
