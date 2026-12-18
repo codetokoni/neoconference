@@ -73,8 +73,13 @@ export default function Spotlight({ spot, onClose, onPrev, onNext }: SpotlightPr
 
   // With nothing to lend (the name board), the board stays in view until
   // the first frame plays — or 4 s, so a camera that never comes still
-  // opens full screen.
-  const [visible, setVisible] = useState(Boolean(tileStream));
+  // opens full screen. A roster photo is something to show: open at once.
+  const [visible, setVisible] = useState(Boolean(tileStream) || Boolean(spot.photo));
+
+  // Whose video is playing: until this person's does (not joined, no
+  // camera, or still connecting), their roster photo takes the screen.
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const bigPhoto = Boolean(spot.photo) && playingId !== spot.streamId;
   useEffect(() => {
     if (visible) return;
     const t = setTimeout(() => setVisible(true), 4000);
@@ -193,9 +198,28 @@ export default function Spotlight({ spot, onClose, onPrev, onNext }: SpotlightPr
         ref={ref}
         playsInline
         autoPlay
-        onPlaying={() => setVisible(true)}
+        onPlaying={() => {
+          setVisible(true);
+          setPlayingId(spot.streamId);
+        }}
         className="h-full w-full object-cover"
       />
+
+      {/* No video yet: their photo, framed so it reads as a photo, in the
+          space above the name card. */}
+      {bigPhoto && (
+        <div className="absolute inset-x-0 bottom-44 top-16 flex items-center justify-center px-4">
+          <div className="relative aspect-square h-full max-h-[560px] max-w-full">
+            <RosterPhoto
+              key={spot.photo}
+              src={spot.photo}
+              name={spot.name}
+              fill
+              className="rounded-2xl border border-white/15 shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Full screen hides the site header: the logo stays on top. */}
       <BrandMark className="absolute left-4 top-4 z-10" />
@@ -236,7 +260,7 @@ export default function Spotlight({ spot, onClose, onPrev, onNext }: SpotlightPr
       </div>
 
       <div className="absolute bottom-6 left-1/2 flex max-w-[min(720px,92vw)] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-white/15 bg-black/70 px-6 py-4 text-center backdrop-blur">
-        <RosterPhoto src={spot.photo} name={spot.name} size={96} className="rounded-lg" />
+        {!bigPhoto && <RosterPhoto src={spot.photo} name={spot.name} size={96} className="rounded-lg" />}
         <span className="text-2xl font-bold text-white sm:text-3xl">{spot.name}</span>
         {condition && (
           <div className="flex flex-col gap-0.5">
