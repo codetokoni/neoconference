@@ -1,4 +1,4 @@
-import { AMS_REST, videoChannelForRoom } from "@/lib/simulcast";
+import { AMS_REST, amsFetch, videoChannelForRoom } from "@/lib/simulcast";
 import { roomMainTrack } from "@/lib/participantCodes";
 
 /**
@@ -44,7 +44,7 @@ async function createBroadcast(
   payload: Record<string, unknown>,
 ): Promise<EnsureResult> {
   try {
-    const r = await fetch(`${AMS_REST}/broadcasts/create`, {
+    const r = await amsFetch(`${AMS_REST}/broadcasts/create`, {
       method: "POST",
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
@@ -167,7 +167,7 @@ export async function relinkVideoSubtrack(room: string): Promise<EnsureResult> {
   const videoId = videoChannelForRoom(room).id;
   const main = roomMainTrack(room);
   try {
-    const r = await fetch(`${AMS_REST}/broadcasts/${encodeURIComponent(videoId)}`, {
+    const r = await amsFetch(`${AMS_REST}/broadcasts/${encodeURIComponent(videoId)}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
@@ -178,7 +178,7 @@ export async function relinkVideoSubtrack(room: string): Promise<EnsureResult> {
     }
     // The wrapper has to exist for AMS to take the subtrack.
     await ensureMainTrackWrapper(room);
-    const add = await fetch(
+    const add = await amsFetch(
       `${AMS_REST}/broadcasts/${encodeURIComponent(main)}/subtrack?id=${encodeURIComponent(videoId)}`,
       { method: "POST", cache: "no-store", signal: AbortSignal.timeout(4000) },
     );

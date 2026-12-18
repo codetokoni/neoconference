@@ -108,7 +108,7 @@ async function main() {
     const res = await roomRoute.GET(new Request(`${BASE}/api/video/room?room=${room}&screen=all`));
     const j = await res.json();
     assert.equal(res.status, 200, JSON.stringify(j));
-    return j.participants as { slot: number; name: string; streamId: string; meta?: Record<string, string>; photo?: string }[];
+    return j.participants as { slot: number; name: string; streamId: string; live: boolean; claimed: boolean; meta?: Record<string, string>; photo?: string }[];
   }
   const photoGet = (url: string) => photoRoute.GET(new Request(BASE + url));
   const stored = async (room: string) =>
@@ -202,11 +202,11 @@ async function main() {
     // (2026-12-18): boards must still try the cameras of people who joined.
     g.__who = "user_mod";
     const before = await board("falf");
-    assert.equal(before.filter((p) => (p as { live?: boolean }).live).length, 0, "nobody joined yet");
+    assert.equal(before.filter((p) => p.live).length, 0, "nobody joined yet");
     const entry = (await codes.listCodes("falf")).find((c) => c.slot === 2)!;
     const claim = await codes.claimCode("falf", entry.code, "device-a", async () => false);
     assert.equal(claim.ok, true);
-    const ps = (await board("falf")) as { slot: number; live: boolean; claimed: boolean }[];
+    const ps = await board("falf");
     const by = new Map(ps.map((p) => [p.slot, p]));
     assert.equal(by.get(2)!.claimed, true);
     assert.equal(by.get(2)!.live, true, "joined: live, so the board opens their video");

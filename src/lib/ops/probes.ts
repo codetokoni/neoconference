@@ -18,7 +18,7 @@ import { RoomServiceClient } from "livekit-server-sdk";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
 import { bucketUsage, isR2Configured } from "@/lib/r2";
-import { AMS_REST, SIMULCAST_MAIN, isSurelyBroadcasting, videoChannelForRoom } from "@/lib/simulcast";
+import { AMS_REST, SIMULCAST_MAIN, amsRestHeaders, isSurelyBroadcasting, videoChannelForRoom } from "@/lib/simulcast";
 import { checkFcmCredentials, isFcmConfigured } from "@/lib/fcmStore";
 import { errorText, pushCapped, readHash, readList, redact } from "@/lib/ops/util";
 
@@ -165,7 +165,7 @@ export const PROBES: ProbeDef[] = [
     needs: ["AMS_REST_BASE (or NEXT_PUBLIC_AMS_HTTP)"],
     configured: () => !!AMS_REST,
     run: async () => {
-      const r = await get(`${AMS_REST}/broadcasts/active-live-stream-count`);
+      const r = await get(`${AMS_REST}/broadcasts/active-live-stream-count`, { headers: amsRestHeaders() });
       if (!r.ok) return { status: r.status >= 500 ? "down" : "degraded", detail: `REST answered HTTP ${r.status}` };
       const j = (await r.json().catch(() => null)) as { number?: number } | null;
       const live = Number(j?.number ?? 0);
