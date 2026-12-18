@@ -1,4 +1,4 @@
-import { AMS_HTTP, AMS_REST, videoChannelForRoom } from "@/lib/simulcast";
+import { AMS_HTTP, AMS_REST, amsFetch, videoChannelForRoom } from "@/lib/simulcast";
 
 /**
  * Programme-feed recording control via Ant Media Server REST.
@@ -66,7 +66,7 @@ export async function getRecordingState(
   room: string,
 ): Promise<RecordingState | null> {
   const streamId = recordingTargetFor(room);
-  const r = await fetch(
+  const r = await amsFetch(
     `${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`,
     {
       cache: "no-store",
@@ -148,7 +148,7 @@ export async function setRecording(
     `${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}` +
     `/recording/${enable ? "true" : "false"}` +
     `?recordType=${encodeURIComponent(type)}`;
-  const r = await fetch(url, {
+  const r = await amsFetch(url, {
     method: "PUT",
     signal: AbortSignal.timeout(REST_TIMEOUT_MS),
   });
@@ -183,7 +183,7 @@ export async function setRecording(
  */
 export async function listRecordings(room: string): Promise<RecordedVod[]> {
   const streamId = recordingTargetFor(room);
-  const r = await fetch(`${AMS_REST}/vods/list/0/200`, {
+  const r = await amsFetch(`${AMS_REST}/vods/list/0/200`, {
     cache: "no-store",
     signal: AbortSignal.timeout(REST_TIMEOUT_MS),
   });
@@ -221,7 +221,7 @@ export async function listRecordings(room: string): Promise<RecordedVod[]> {
 
 /** Delete one recorded VOD by id. Removes the file on the AMS side. */
 export async function deleteRecording(vodId: string): Promise<boolean> {
-  const r = await fetch(`${AMS_REST}/vods/${encodeURIComponent(vodId)}`, {
+  const r = await amsFetch(`${AMS_REST}/vods/${encodeURIComponent(vodId)}`, {
     method: "DELETE",
     signal: AbortSignal.timeout(REST_TIMEOUT_MS),
   });

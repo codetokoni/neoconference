@@ -14,7 +14,7 @@
 //   neo:ops:media:fail:<kind>      list of recent failures, newest first, 50
 
 import { kv } from "@/lib/kv";
-import { AMS_REST, SIMULCAST_MAIN, isSurelyBroadcasting, videoChannelForRoom, type FeaturedState } from "@/lib/simulcast";
+import { AMS_REST, SIMULCAST_MAIN, amsFetch, isSurelyBroadcasting, videoChannelForRoom, type FeaturedState } from "@/lib/simulcast";
 import type { TranscribeJob } from "@/lib/transcribe";
 import { usageMonth } from "@/lib/recordingUsage";
 import { dayKey, parseJson, pushCapped, readList, redact, scanKeys } from "@/lib/ops/util";
@@ -126,7 +126,7 @@ export async function streamingStatus(): Promise<StreamingSummary> {
   let reachable = false;
   let detail = "";
   try {
-    const r = await fetch(`${AMS_REST}/broadcasts/active-live-stream-count`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const r = await amsFetch(`${AMS_REST}/broadcasts/active-live-stream-count`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     reachable = r.ok;
     if (r.ok) liveStreams = Number(((await r.json().catch(() => ({}))) as { number?: number }).number ?? 0);
     detail = r.ok ? "AMS REST answered" : `AMS REST HTTP ${r.status}`;

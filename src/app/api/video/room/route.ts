@@ -3,6 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
 import {
   AMS_REST,
+  amsFetch,
   SIMULCAST_MAIN,
   featuredKey,
   fetchSubtracks,
@@ -141,7 +142,7 @@ export async function GET(req: Request) {
       if (!due) return;
       let stopped = false;
       try {
-        const res = await fetch(`${AMS_REST}/broadcasts/${encodeURIComponent(c.streamId)}`, {
+        const res = await amsFetch(`${AMS_REST}/broadcasts/${encodeURIComponent(c.streamId)}`, {
           method: "DELETE",
           cache: "no-store",
           signal: AbortSignal.timeout(6000),
@@ -253,7 +254,7 @@ export async function DELETE(req: Request) {
 
   let stopped = false;
   try {
-    const res = await fetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
+    const res = await amsFetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
       method: "DELETE",
       cache: "no-store",
       signal: AbortSignal.timeout(6000),

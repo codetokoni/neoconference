@@ -219,6 +219,31 @@ export function hlsUrl(streamId: string): string {
 export const AMS_REST =
   process.env.AMS_REST_BASE?.trim() || `${AMS_HTTP}/rest/v2`;
 
+/**
+ * The media server only lets its own website and itself use its per-app
+ * REST API (nginx `streamlab-ams-guard.conf`, since 2026-12-11: stream ids
+ * are publish keys, so listing them is not for everyone). This site runs on
+ * rotating cloud addresses, so it proves itself with a shared secret in
+ * this header instead. AMS_REST_KEY is server-only: never NEXT_PUBLIC_, and
+ * never sent anywhere but AMS_REST.
+ */
+export const AMS_REST_KEY_HEADER = "x-streamlab-key";
+
+/** The header that lets this site through the media server's guard, if set. */
+export function amsRestHeaders(): Record<string, string> {
+  const key = process.env.AMS_REST_KEY?.trim();
+  return key ? { [AMS_REST_KEY_HEADER]: key } : {};
+}
+
+/** fetch() for AMS_REST URLs: adds the guard's key header when configured. */
+export function amsFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const extra = amsRestHeaders();
+  if (!Object.keys(extra).length) return fetch(url, init);
+  const headers = new Headers(init.headers);
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
+  return fetch(url, { ...init, headers });
+}
+
 export interface AmsBroadcast {
   streamId: string;
   status: string;
@@ -233,7 +258,7 @@ export async function fetchSubtracks(main = SIMULCAST_MAIN): Promise<AmsBroadcas
   const opts: RequestInit = { cache: "no-store", signal: AbortSignal.timeout(6000) };
 
   try {
-    const r = await fetch(
+    const r = await amsFetch(
       `${AMS_REST}/broadcasts/${encodeURIComponent(main)}/subtracks?offset=0&size=100`,
       opts,
     );
@@ -245,7 +270,7 @@ export async function fetchSubtracks(main = SIMULCAST_MAIN): Promise<AmsBroadcas
     /* fall through to the list endpoint */
   }
 
-  const r = await fetch(`${AMS_REST}/broadcasts/list/0/200`, opts);
+  const r = await amsFetch(`${AMS_REST}/broadcasts/list/0/200`, opts);
   if (!r.ok) throw new Error(`AMS list ${r.status}`);
   const all = (await r.json()) as AmsBroadcast[];
   return all.filter((b) => b.mainTrackStreamId === main || b.streamId === main);
@@ -268,7 +293,7 @@ export async function fetchSubtracks(main = SIMULCAST_MAIN): Promise<AmsBroadcas
  */
 export async function isSurelyBroadcasting(streamId: string): Promise<boolean> {
   try {
-    const r = await fetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
+    const r = await amsFetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
@@ -286,7 +311,7 @@ export async function isSurelyBroadcasting(streamId: string): Promise<boolean> {
  */
 export async function liveState(streamId: string): Promise<"live" | "not_live" | "no_answer"> {
   try {
-    const r = await fetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
+    const r = await amsFetch(`${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
@@ -301,7 +326,7 @@ export async function liveState(streamId: string): Promise<"live" | "not_live" |
 
 export async function isBroadcasting(streamId: string): Promise<boolean> {
   try {
-    const r = await fetch(
+    const r = await amsFetch(
       `${AMS_REST}/broadcasts/${encodeURIComponent(streamId)}`,
       { cache: "no-store", signal: AbortSignal.timeout(4000) },
     );
