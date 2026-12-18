@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { MAX_AUDIO } from "../../src/lib/bigMeeting";
 
 /**
  * Big-meeting receiving in the room (components/conference/
@@ -9,7 +10,7 @@ import ts from "typescript";
  * on a phone-sized page that scrolls, real IntersectionObserver and
  * MutationObserver, and the real livekit-client's event names — the room
  * itself stood in for, since there is no meeting. It must receive only the
- * cameras on screen and at most 10 unmuted microphones, follow the page as
+ * cameras on screen and at most MAX_AUDIO unmuted microphones, follow the page as
  * it scrolls, hear someone the moment they unmute, and stop when told.
  */
 
@@ -35,8 +36,9 @@ function moduleScript(file: string, name: string): string {
   })();`;
 }
 
-const PEOPLE = 30;
-const UNMUTED = 15;
+const PEOPLE = 45;
+// More open microphones than the cap, so the cap is reached.
+const UNMUTED = MAX_AUDIO + 5;
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -100,13 +102,13 @@ const subs = (page: Page) => page.evaluate(() => (window as unknown as { __subs:
 const onScreen = (page: Page) => page.evaluate(() => (window as unknown as { __onScreen: () => string[] }).__onScreen());
 const sorted = (a: string[]) => [...a].sort();
 
-test("receives only the cameras on screen, and at most 10 unmuted microphones", async ({ page }) => {
+test(`receives only the cameras on screen, and at most ${MAX_AUDIO} unmuted microphones`, async ({ page }) => {
   await open(page);
   await expect.poll(async () => (await subs(page)).cams.length).toBeGreaterThan(0);
   const s = await subs(page);
   expect(sorted(s.cams)).toEqual(sorted(await onScreen(page)));
   expect(s.cams.length).toBeLessThan(PEOPLE);
-  expect(s.mics.length).toBe(10);
+  expect(s.mics.length).toBe(MAX_AUDIO);
   for (const id of s.mics) expect(Number(id.slice(1)), "only unmuted microphones").toBeLessThan(UNMUTED);
 });
 
@@ -121,18 +123,18 @@ test("scrolling: the cameras that come on screen are received, those scrolled aw
   expect(after).not.toContain(before[0]);
 });
 
-test("someone who unmutes is heard at once, even past the 10", async ({ page }) => {
+test(`someone who unmutes is heard at once, even past the ${MAX_AUDIO}`, async ({ page }) => {
   await open(page);
-  await expect.poll(async () => (await subs(page)).mics.length).toBe(10);
+  await expect.poll(async () => (await subs(page)).mics.length).toBe(MAX_AUDIO);
   await page.evaluate(() => {
     const w = window as unknown as { __room: { remoteParticipants: Map<string, { trackPublications: Map<string, { isMuted: boolean }> }>; emit: (e: string, ...a: unknown[]) => void }; __LK: { RoomEvent: Record<string, string> } };
-    const p = w.__room.remoteParticipants.get("p25")!;
-    const mic = p.trackPublications.get("mic25")!;
+    const p = w.__room.remoteParticipants.get("p40")!;
+    const mic = p.trackPublications.get("mic40")!;
     mic.isMuted = false;
     w.__room.emit(w.__LK.RoomEvent.TrackUnmuted, mic, p);
   });
-  await expect.poll(async () => (await subs(page)).mics).toContain("p25");
-  expect((await subs(page)).mics.length).toBe(10);
+  await expect.poll(async () => (await subs(page)).mics).toContain("p40");
+  expect((await subs(page)).mics.length).toBe(MAX_AUDIO);
 });
 
 test("a Host's unmuted microphone is always among those heard", async ({ page }) => {
@@ -149,7 +151,7 @@ test("a Host's unmuted microphone is always among those heard", async ({ page })
 
 test("someone who mutes is let go; stopped, it changes nothing more", async ({ page }) => {
   await open(page);
-  await expect.poll(async () => (await subs(page)).mics.length).toBe(10);
+  await expect.poll(async () => (await subs(page)).mics.length).toBe(MAX_AUDIO);
   const heard = (await subs(page)).mics[0];
   await page.evaluate((id) => {
     const w = window as unknown as { __room: { remoteParticipants: Map<string, { trackPublications: Map<string, { isMuted: boolean }> }>; emit: (e: string, ...a: unknown[]) => void }; __LK: { RoomEvent: Record<string, string> } };

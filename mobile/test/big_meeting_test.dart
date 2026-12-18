@@ -27,7 +27,7 @@ void main() {
     });
 
     test('at most $maxAudio microphones: Hosts and Moderators first, then whoever spoke or unmuted last', () {
-      final people = [for (var i = 0; i < 30; i++) mic('p$i'), mic('host')];
+      final people = [for (var i = 0; i < 45; i++) mic('p$i'), mic('host')];
       final spokeAt = {'p29': 900, 'p3': 800};
       final liveAt = {'p7/mic': 850};
       final heard = on(receivePlan(people, spokeAt: spokeAt, liveAt: liveAt, priority: {'host'}));
@@ -36,6 +36,15 @@ void main() {
       final later = receivePlan(people, spokeAt: {...spokeAt, 'p15': 1000}, liveAt: liveAt, priority: {'host'});
       expect(later['p15/mic'], isTrue, reason: 'someone who starts speaking is heard');
       expect(on(later), hasLength(maxAudio));
+    });
+
+    // Speaking does not bring in a microphone left out (LiveKit reports
+    // speakers only among those received), so up to 30 open microphones must
+    // all be received, not just the first 10 as before 2026-12-15.
+    test('30 open microphones (none of them Hosts) are all received', () {
+      final people = [for (var i = 0; i < 30; i++) mic('p$i')];
+      final liveAt = {for (var i = 0; i < 30; i++) 'p$i/mic': i};
+      expect(on(receivePlan(people, liveAt: liveAt)), hasLength(30));
     });
 
     test('cameras only while their tile is shown, at most $maxVideo; screen shares always', () {

@@ -70,7 +70,7 @@ async function main() {
   });
 
   await t(`at most ${MAX_AUDIO} microphones: Hosts and Moderators first, then whoever spoke or unmuted last`, () => {
-    const people = Array.from({ length: 30 }, (_, i) => mic("p" + i));
+    const people = Array.from({ length: 45 }, (_, i) => mic("p" + i));
     const spokeAt = new Map([["p29", 900], ["p3", 800]]);
     const liveAt = new Map([["p7/mic", 850]]);
     const plan = receivePlan([...people, mic("host")], st({ spokeAt, liveAt, priority: new Set(["host"]) }));
@@ -81,6 +81,15 @@ async function main() {
     const later = receivePlan([...people, mic("host")], st({ spokeAt: new Map([...spokeAt, ["p15", 1000]]), liveAt, priority: new Set(["host"]) }));
     assert.equal(later.get("p15/mic"), true);
     assert.equal(on(later).length, MAX_AUDIO);
+  });
+
+  // Speaking does not bring in a microphone left out (LiveKit reports speakers
+  // only among those received), so up to 30 open microphones must all be
+  // received, not just the first 10 as before 2026-12-15.
+  await t("30 open microphones (none of them Hosts) are all received", () => {
+    const people = Array.from({ length: 30 }, (_, i) => mic("p" + i));
+    const liveAt = new Map(people.map((p, i) => [p.key, i]));
+    assert.equal(on(receivePlan(people, st({ liveAt }))).length, 30);
   });
 
   await t("cameras only while their tile is on screen, at most " + MAX_VIDEO + "; screen shares always", () => {
