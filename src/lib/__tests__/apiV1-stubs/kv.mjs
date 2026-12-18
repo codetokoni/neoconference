@@ -134,9 +134,28 @@ const base = {
   async lindex(k, i) { const l = store.get(k) ?? []; const v = l[i < 0 ? l.length + i : i]; return v === undefined ? null : de(v); },
   async lset(k, i, v) { const l = store.get(k) ?? []; l[i] = structuredClone(v); store.set(k, l); return "OK"; },
   async exists(...ks) { return ks.filter((k) => alive(k)).length; },
-  async keys(pattern) { const re = globRe(pattern); return [...store.keys()].filter((k) => alive(k) && re.test(k)); },
-  // One pass: every match and cursor "0" (done).
-  async scan(_cursor, opts = {}) { const re = globRe(opts.match ?? "*"); return ["0", [...store.keys()].filter((k) => alive(k) && re.test(k))]; },
+  async keys(pattern) {
+    // The live database refuses KEYS once it holds many keys; a test sets
+    // __kvKeysDisabled to hold its code to SCAN the same way.
+    if (globalThis.__kvKeysDisabled) throw new Error(`ERR KEYS command is disabled because total number of keys is too large, please use SCAN, command was: ["keys","${pattern}"]`);
+    const re = globRe(pattern);
+    return [...store.keys()].filter((k) => alive(k) && re.test(k));
+  },
+  // One pass: every match and cursor "0" (done). With __kvScanPage set it
+  // pages like the real thing: that many keys looked at per call (matches
+  // or not), so a caller that stops after the first page misses keys.
+  async scan(cursor, opts = {}) {
+    const re = globRe(opts.match ?? "*");
+    const page = globalThis.__kvScanPage;
+    if (!page) return ["0", [...store.keys()].filter((k) => alive(k) && re.test(k))];
+    // The cursor carries the last key looked at, so deleting between pages
+    // skips nothing (as real SCAN guarantees for keys present throughout).
+    const after = String(cursor) === "0" || !cursor ? "" : String(cursor).slice(2);
+    const rest = [...store.keys()].sort().filter((k) => k > after);
+    const seen = rest.slice(0, page);
+    const next = rest.length > page ? `k:${seen[seen.length - 1]}` : "0";
+    return [next, seen.filter((k) => alive(k) && re.test(k))];
+  },
   async type(k) {
     if (!alive(k)) return "none";
     const v = store.get(k);
