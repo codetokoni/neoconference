@@ -16,7 +16,8 @@ export interface Queue {
   slug: string;
   name: string;
   order: string[];
-  /** Add people to the end of the queue as they go live. */
+  /** Left over from when auto-add was a switch; ignored. Every queue now
+   *  adds people to its end as they go live. */
   auto?: boolean;
   /** Everyone who has ever been in this queue. Auto-add skips them, so
    *  someone removed or taken to air is not put straight back. */
@@ -67,7 +68,6 @@ function parse(val: Queue | string | null | undefined, slug: string): Queue | nu
     slug,
     name: q.name,
     order: Array.isArray(q.order) ? q.order : [],
-    auto: Boolean(q.auto),
     seen: Array.isArray(q.seen) ? q.seen : [],
     addedAt: q.addedAt && typeof q.addedAt === "object" ? q.addedAt : {},
   };
@@ -89,13 +89,8 @@ export async function getQueue(room: string, slug: string): Promise<Queue | null
   return parse(val, slug);
 }
 
-export async function createQueue(
-  room: string,
-  slug: string,
-  name: string,
-  auto = false,
-): Promise<Queue> {
-  const q: Queue = { slug, name, order: [], auto, seen: [], addedAt: {} };
+export async function createQueue(room: string, slug: string, name: string): Promise<Queue> {
+  const q: Queue = { slug, name, order: [], seen: [], addedAt: {} };
   await kv.hset(queuesKey(room), { [slug]: JSON.stringify(q) });
   return q;
 }
@@ -103,7 +98,7 @@ export async function createQueue(
 export async function updateQueue(
   room: string,
   slug: string,
-  patch: { name?: string; order?: string[]; auto?: boolean; since?: number },
+  patch: { name?: string; order?: string[]; since?: number },
 ): Promise<Queue | null> {
   const existing = await getQueue(room, slug);
   if (!existing) return null;
@@ -122,7 +117,6 @@ export async function updateQueue(
     slug,
     name: patch.name ?? existing.name,
     order,
-    auto: patch.auto ?? existing.auto ?? false,
     seen,
     addedAt,
   };
@@ -131,11 +125,11 @@ export async function updateQueue(
 }
 
 /**
- * Auto-add: put everyone live (given in slot order) who has never been in
- * the queue at its end. Writes only when someone new is added.
+ * Auto-add, for every queue: put everyone live (given in slot order) who
+ * has never been in the queue at its end. Writes only when someone new is
+ * added.
  */
 export async function addLiveToQueue(room: string, q: Queue, live: string[]): Promise<Queue> {
-  if (!q.auto) return q;
   const seen = new Set([...(q.seen ?? []), ...q.order]);
   const fresh = live.filter((sid) => !seen.has(sid));
   if (!fresh.length) return q;
@@ -149,7 +143,7 @@ export async function addLiveToQueue(room: string, q: Queue, live: string[]): Pr
 
 /** What a page needs: the bookkeeping fields stay on the server. */
 export function publicQueue(q: Queue) {
-  return { slug: q.slug, name: q.name, order: q.order, auto: Boolean(q.auto) };
+  return { slug: q.slug, name: q.name, order: q.order };
 }
 
 export async function deleteQueue(room: string, slug: string): Promise<void> {
