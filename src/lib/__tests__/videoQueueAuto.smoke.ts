@@ -154,6 +154,97 @@ async function main() {
     amsDown = false;
   });
 
+  console.log("queues: off air for a minute, out until live again");
+  // The routes read Date.now(); step it by hand from here.
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  const later = (ms: number) => {
+    clock += ms;
+  };
+  // A fresh set of people, so earlier queues' history does not matter.
+  for (const s of [1, 2, 3, 4, 5, 7, 8]) live.delete(sid(s));
+
+  await t("someone live who goes off air stays for under a minute", async () => {
+    live.add(sid(1));
+    live.add(sid(2));
+    await create("Offair");
+    assert.deepEqual((await read("offair")).queue.order, [sid(1), sid(2)]);
+    live.delete(sid(1));
+    await read("offair"); // first seen off air now
+    later(59_000);
+    assert.deepEqual((await read("offair")).queue.order, [sid(1), sid(2)]);
+  });
+
+  await t("…and after a minute off air leaves the queue", async () => {
+    later(1_000);
+    assert.deepEqual((await read("offair")).queue.order, [sid(2)]);
+  });
+
+  await t("live again: joins the end", async () => {
+    live.add(sid(3));
+    await read("offair"); // sid(3) joins while sid(1) is still away
+    live.add(sid(1));
+    assert.deepEqual((await read("offair")).queue.order, [sid(2), sid(3), sid(1)]);
+  });
+
+  await t("off air briefly and back: keeps their place", async () => {
+    live.delete(sid(2));
+    await read("offair");
+    later(30_000);
+    live.add(sid(2));
+    await read("offair");
+    later(45_000); // 75 s after first going off, but live in between
+    assert.deepEqual((await read("offair")).queue.order, [sid(2), sid(3), sid(1)]);
+  });
+
+  await t("someone staged by hand who has not gone live yet stays", async () => {
+    const r = await read("offair");
+    await save("offair", { order: [...r.queue.order, sid(4)], since: r.at });
+    later(5 * 60_000);
+    assert.ok((await read("offair")).queue.order.includes(sid(4)));
+  });
+
+  await t("the media server not answering takes nobody out", async () => {
+    amsDown = true;
+    await read("offair");
+    later(3 * 60_000);
+    const r = await read("offair");
+    amsDown = false;
+    assert.deepEqual(r.queue.order, [sid(2), sid(3), sid(1), sid(4)]);
+  });
+
+  await t("a save from a page that still lists someone taken out does not put them back", async () => {
+    const stale = await read("offair"); // the producer's page loads
+    later(1_000);
+    live.delete(sid(3));
+    await read("offair");
+    later(60_000);
+    await read("offair"); // another board takes sid(3) out
+    const r = await save("offair", { order: [sid(3), sid(2), sid(1), sid(4)], since: stale.at });
+    assert.deepEqual(r.queue.order, [sid(2), sid(1), sid(4)]);
+  });
+
+  await t("removed by hand: not put back when they go off air and live again", async () => {
+    const r = await read("offair");
+    await save("offair", { order: r.queue.order.filter((s) => s !== sid(2)), since: r.at });
+    live.delete(sid(2));
+    await read("offair");
+    later(2 * 60_000);
+    await read("offair");
+    live.add(sid(2));
+    assert.ok(!(await read("offair")).queue.order.includes(sid(2)));
+  });
+
+  await t("nobody live at all: everyone who was live leaves after a minute", async () => {
+    live.clear();
+    await read("offair");
+    later(60_000);
+    // sid(4) was staged by hand and never went live, so stays.
+    assert.deepEqual((await read("offair")).queue.order, [sid(4)]);
+  });
+  Date.now = realNow;
+
   await t("a long queue is kept whole (more than the old 200 cap)", async () => {
     const order = Array.from({ length: 260 }, (_, i) => `qroom-x${i}`);
     const r = await save("manual", { order });

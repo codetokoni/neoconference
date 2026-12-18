@@ -25,7 +25,19 @@ export interface Queue {
   /** When each auto-added entry was added (ms), so a save from a page
    *  that has not seen it yet does not drop it. */
   addedAt?: Record<string, number>;
+  /** Entries seen live while in the queue (value: first seen, ms). Only
+   *  they are taken out for going off air; someone staged by hand who
+   *  has not gone live yet stays. */
+  liveAt?: Record<string, number>;
+  /** When an entry that had been live was first seen off air (ms). */
+  offSince?: Record<string, number>;
+  /** Taken out for being off air (value: when, ms). Unlike someone removed
+   *  by hand or taken to air, they join the end again when live. */
+  away?: Record<string, number>;
 }
+
+/** Off air this long (ms), and someone who was live leaves the queue. */
+export const OFF_AIR_DROP_MS = 60_000;
 
 const queuesKey = (room: string) => `neo:video:queues:${room}`;
 
@@ -70,6 +82,9 @@ function parse(val: Queue | string | null | undefined, slug: string): Queue | nu
     order: Array.isArray(q.order) ? q.order : [],
     seen: Array.isArray(q.seen) ? q.seen : [],
     addedAt: q.addedAt && typeof q.addedAt === "object" ? q.addedAt : {},
+    liveAt: q.liveAt && typeof q.liveAt === "object" ? q.liveAt : {},
+    offSince: q.offSince && typeof q.offSince === "object" ? q.offSince : {},
+    away: q.away && typeof q.away === "object" ? q.away : {},
   };
 }
 
@@ -90,7 +105,7 @@ export async function getQueue(room: string, slug: string): Promise<Queue | null
 }
 
 export async function createQueue(room: string, slug: string, name: string): Promise<Queue> {
-  const q: Queue = { slug, name, order: [], seen: [], addedAt: {} };
+  const q: Queue = { slug, name, order: [], seen: [], addedAt: {}, liveAt: {}, offSince: {}, away: {} };
   await kv.hset(queuesKey(room), { [slug]: JSON.stringify(q) });
   return q;
 }
@@ -109,34 +124,111 @@ export async function updateQueue(
     // queue are not in its list; keep them rather than drop them.
     const sent = new Set(patch.order);
     const unseen = existing.order.filter((sid) => !sent.has(sid) && (addedAt[sid] ?? 0) > patch.since!);
-    order = [...patch.order, ...unseen];
+    // Likewise, people taken out for going off air after that page loaded
+    // are still in its list; leave them out rather than put them back.
+    const away = existing.away ?? {};
+    order = [...patch.order.filter((sid) => !((away[sid] ?? 0) > patch.since!)), ...unseen];
   }
   const seen = Array.from(new Set([...(existing.seen ?? []), ...existing.order, ...order]));
-  for (const sid of Object.keys(addedAt)) if (!order.includes(sid)) delete addedAt[sid];
+  const inOrder = new Set(order);
+  for (const sid of Object.keys(addedAt)) if (!inOrder.has(sid)) delete addedAt[sid];
+  const liveAt = keep(existing.liveAt, inOrder);
+  const offSince = keep(existing.offSince, inOrder);
+  // Someone put back by hand is in the queue again, not away.
+  const away = { ...(existing.away ?? {}) };
+  for (const sid of order) delete away[sid];
   const next: Queue = {
     slug,
     name: patch.name ?? existing.name,
     order,
     seen,
     addedAt,
+    liveAt,
+    offSince,
+    away,
   };
   await kv.hset(queuesKey(room), { [slug]: JSON.stringify(next) });
   return next;
 }
 
+function keep(rec: Record<string, number> | undefined, ids: Set<string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [sid, t] of Object.entries(rec ?? {})) if (ids.has(sid)) out[sid] = t;
+  return out;
+}
+
 /**
- * Auto-add, for every queue: put everyone live (given in slot order) who
- * has never been in the queue at its end. Writes only when someone new is
- * added.
+ * Keep a queue in step with who is live, for every queue:
+ * - someone who was live while in the queue and has been off air for
+ *   OFF_AIR_DROP_MS leaves it;
+ * - everyone live (given in slot order) who has never been in the queue,
+ *   or left it for being off air, joins its end.
+ * Someone removed by hand or taken to air is not put back. `live` null
+ * means the media server did not answer: nothing changes. Writes only
+ * when something changed.
  */
-export async function addLiveToQueue(room: string, q: Queue, live: string[]): Promise<Queue> {
-  const seen = new Set([...(q.seen ?? []), ...q.order]);
-  const fresh = live.filter((sid) => !seen.has(sid));
-  if (!fresh.length) return q;
-  const now = Date.now();
+export async function syncQueueWithLive(
+  room: string,
+  q: Queue,
+  live: string[] | null,
+  now = Date.now(),
+): Promise<Queue> {
+  if (!live) return q;
+  const isLive = new Set(live);
+  const liveAt = { ...(q.liveAt ?? {}) };
+  const offSince = { ...(q.offSince ?? {}) };
+  const away = { ...(q.away ?? {}) };
   const addedAt = { ...(q.addedAt ?? {}) };
-  for (const sid of fresh) addedAt[sid] = now;
-  const next: Queue = { ...q, order: [...q.order, ...fresh], seen: [...seen, ...fresh], addedAt };
+  let changed = false;
+
+  const order: string[] = [];
+  for (const sid of q.order) {
+    if (isLive.has(sid)) {
+      if (liveAt[sid] === undefined) {
+        liveAt[sid] = now;
+        changed = true;
+      }
+      if (offSince[sid] !== undefined) {
+        delete offSince[sid];
+        changed = true;
+      }
+      order.push(sid);
+      continue;
+    }
+    // Staged by hand and not live yet: stays until they have been live.
+    if (liveAt[sid] === undefined) {
+      order.push(sid);
+      continue;
+    }
+    if (offSince[sid] === undefined) {
+      offSince[sid] = now;
+      changed = true;
+      order.push(sid);
+    } else if (now - offSince[sid] < OFF_AIR_DROP_MS) {
+      order.push(sid);
+    } else {
+      away[sid] = now;
+      delete offSince[sid];
+      delete liveAt[sid];
+      delete addedAt[sid];
+      changed = true;
+    }
+  }
+
+  const seen = new Set([...(q.seen ?? []), ...q.order]);
+  const inOrder = new Set(order);
+  const fresh = live.filter((sid) => !inOrder.has(sid) && (!seen.has(sid) || away[sid] !== undefined));
+  for (const sid of fresh) {
+    order.push(sid);
+    seen.add(sid);
+    addedAt[sid] = now;
+    liveAt[sid] = now;
+    delete away[sid];
+    changed = true;
+  }
+
+  if (!changed) return q;
+  const next: Queue = { ...q, order, seen: [...seen], addedAt, liveAt, offSince, away };
   await kv.hset(queuesKey(room), { [q.slug]: JSON.stringify(next) });
   return next;
 }
