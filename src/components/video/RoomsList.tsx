@@ -11,7 +11,8 @@ interface Room {
 }
 
 export default function RoomsList() {
-  const [rooms, setRooms] = useState<Room[]>([]);
+  // null until the first answer: an empty list is "no rooms", not "not loaded yet".
+  const [rooms, setRooms] = useState<Room[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -33,7 +34,7 @@ export default function RoomsList() {
       setErr(null);
       setRooms(j.rooms);
     } catch {
-      /* transient */
+      setErr("Could not load the rooms. Refresh the page to try again.");
     }
   }, []);
 
@@ -163,7 +164,16 @@ export default function RoomsList() {
         </button>
       </form>
 
-      {rooms.length === 0 ? (
+      {rooms === null ? (
+        !err && (
+          <p
+            role="status"
+            className="rounded-lg border border-white/12 bg-[#101820] p-4 text-sm text-white/60"
+          >
+            Loading rooms…
+          </p>
+        )
+      ) : rooms.length === 0 ? (
         <p className="rounded-lg border border-white/12 bg-[#101820] p-4 text-sm text-white/60">
           No rooms yet. Create one to host an event.
         </p>

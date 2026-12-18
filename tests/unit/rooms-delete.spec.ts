@@ -66,8 +66,18 @@ const LOADER = `
 
 type Room = { slug: string; name: string; slotCount: number; createdAt: number };
 
-async function open(page: Page, opts: { refuse?: string } = {}) {
-  const rooms: Room[] = [
+type Opts = {
+  refuse?: string;
+  /** The list to serve (default: three rooms). */
+  rooms?: Room[];
+  /** The list is answered only once this resolves. */
+  hold?: Promise<void>;
+  /** The list request fails at the network. */
+  listFails?: boolean;
+};
+
+async function open(page: Page, opts: Opts = {}) {
+  const rooms: Room[] = opts.rooms ?? [
     { slug: "global-men-crusade", name: "GLOBAL MEN CRUSADE", slotCount: 50, createdAt: 1 },
     { slug: "hslhs", name: "HEALING STREAMS", slotCount: 500, createdAt: 2 },
     { slug: "neoconf", name: "neoconf", slotCount: 20, createdAt: 0 },
@@ -75,6 +85,10 @@ async function open(page: Page, opts: { refuse?: string } = {}) {
   const deletes: string[] = [];
   await page.route("**/api/video/rooms**", async (route) => {
     const req = route.request();
+    if (req.method() === "GET") {
+      if (opts.hold) await opts.hold;
+      if (opts.listFails) return route.abort("failed");
+    }
     if (req.method() === "DELETE") {
       const slug = new URL(req.url()).searchParams.get("slug") ?? "";
       deletes.push(slug);
@@ -101,9 +115,35 @@ async function open(page: Page, opts: { refuse?: string } = {}) {
     const RoomsList = w.__require("src/components/video/RoomsList.tsx").default;
     w.ReactDOM.render(w.React.createElement(RoomsList), document.getElementById("app"));
   });
-  await expect(page.getByRole("heading", { name: "HEALING STREAMS" })).toBeVisible();
+  if (!opts.rooms && !opts.hold && !opts.listFails) {
+    await expect(page.getByRole("heading", { name: "HEALING STREAMS" })).toBeVisible();
+  }
   return deletes;
 }
+
+test("while the list loads it says Loading, never No rooms yet", async ({ page }) => {
+  let release = () => {};
+  const hold = new Promise<void>((r) => (release = r));
+  await open(page, { hold });
+  await expect(page.getByRole("status")).toHaveText("Loading rooms…");
+  await expect(page.getByText("No rooms yet")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("heading", { name: "HEALING STREAMS" })).toBeVisible();
+  await expect(page.getByText("Loading rooms…")).toHaveCount(0);
+});
+
+test("an empty list says No rooms yet", async ({ page }) => {
+  await open(page, { rooms: [] });
+  await expect(page.getByText("No rooms yet. Create one to host an event.")).toBeVisible();
+  await expect(page.getByText("Loading rooms…")).toHaveCount(0);
+});
+
+test("a list that can't load says so, not No rooms yet", async ({ page }) => {
+  await open(page, { listFails: true });
+  await expect(page.getByText("Could not load the rooms. Refresh the page to try again.")).toBeVisible();
+  await expect(page.getByText("No rooms yet")).toHaveCount(0);
+  await expect(page.getByText("Loading rooms…")).toHaveCount(0);
+});
 
 test("every room but the default has a Delete button", async ({ page }) => {
   await open(page);
