@@ -19,6 +19,7 @@ import {
 } from "@/lib/simulcast";
 import { PHASE_TEXT, RESTART_EVERY_MS, STALL_MS, shouldRestart, viewerPhase } from "@/lib/viewerPhase";
 import CatchUp from "./CatchUp";
+import RosterPhoto from "./RosterPhoto";
 
 // `channelByIdInList` is the exported helper; imported under an alias so the
 // local callback below can be named `channelById` for readability.
@@ -1099,22 +1100,26 @@ export default function SimulcastPlayer({
                 time, so this is a zero-network overlay: the info is
                 already in `featured`. */}
             {onAir && featured && !pictureLocked && (
-              <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-col gap-1 rounded-md border-l-[3px] border-l-emerald-400 bg-gradient-to-r from-black/85 via-black/70 to-transparent px-4 py-2.5 sm:inset-x-6 sm:bottom-6 sm:max-w-[52ch] sm:px-5 sm:py-3">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-lg font-bold uppercase tracking-wide text-white sm:text-xl">
-                    {featured.label}
-                  </span>
-                  {featured.country && (
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-white/70">
-                      {featured.country}
+              <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex items-center gap-3 rounded-md border-l-[3px] border-l-emerald-400 bg-gradient-to-r from-black/85 via-black/70 to-transparent px-4 py-2.5 sm:inset-x-6 sm:bottom-6 sm:max-w-[52ch] sm:gap-4 sm:px-5 sm:py-3">
+                {/* Their roster photo, when the roster came with pictures. */}
+                <RosterPhoto src={featured.photo} name={featured.label} size={56} />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-lg font-bold uppercase tracking-wide text-white sm:text-xl">
+                      {featured.label}
+                    </span>
+                    {featured.country && (
+                      <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-white/70">
+                        {featured.country}
+                      </span>
+                    )}
+                  </div>
+                  {featured.condition && (
+                    <span className="line-clamp-2 text-sm font-medium text-white/85 sm:text-[15px]">
+                      {featured.condition}
                     </span>
                   )}
                 </div>
-                {featured.condition && (
-                  <span className="line-clamp-2 text-sm font-medium text-white/85 sm:text-[15px]">
-                    {featured.condition}
-                  </span>
-                )}
               </div>
             )}
 

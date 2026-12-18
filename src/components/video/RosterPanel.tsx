@@ -139,9 +139,14 @@ export default function RosterPanel({ room }: { room: string }) {
         const parts: string[] = [];
         if (j.updated) parts.push(`${j.updated} renamed`);
         if (j.created) parts.push(`${j.created} new slot${j.created === 1 ? "" : "s"} minted`);
+        if (typeof j.photos === "number") parts.push(`${j.photos} photo${j.photos === 1 ? "" : "s"}`);
+        // A Word roster whose pictures could not all be stored: say so, the names went in.
+        const failed = typeof j.photosFailed === "number" ? j.photosFailed : 0;
         setMsg({
-          kind: "ok",
-          text: parts.length ? parts.join(" · ") : "No changes applied.",
+          kind: failed ? "err" : "ok",
+          text:
+            (parts.length ? parts.join(" · ") : "No changes applied.") +
+            (failed ? ` · ${failed} photo${failed === 1 ? "" : "s"} could not be saved; upload again to retry.` : ""),
         });
         // A successful upload minted a new batch — pull the refreshed
         // list so the operator sees the file in the download list
@@ -184,11 +189,11 @@ export default function RosterPanel({ room }: { room: string }) {
               (busy ? " opacity-40" : "")
             }
           >
-            {busy ? "Uploading…" : "Choose .xlsx / .csv file"}
+            {busy ? "Uploading…" : "Choose .xlsx / .csv / .docx file"}
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+              accept=".xlsx,.xls,.csv,.docx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="hidden"
               onChange={onUpload}
               disabled={busy}
@@ -208,6 +213,9 @@ export default function RosterPanel({ room }: { room: string }) {
           </label>
           <p className="text-xs text-white/60">
             Needs a <b>NAME</b> column. Extras (COUNTRY, CONDITION, …) are preserved.
+            <br />
+            <b>Word (.docx)</b> — a table with a NAME column; a picture in each row (a
+            PHOTO column) is shown with the name and country on the boards and on air.
             <br />
             <b>Append on</b> — the default — places the file&apos;s rows immediately after
             the last named slot, so a second xlsx doesn&apos;t overwrite the first.

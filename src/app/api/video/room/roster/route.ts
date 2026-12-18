@@ -27,6 +27,8 @@ import { uploadRule } from "@/lib/content/limits";
 import { checkUpload, storedMime } from "@/lib/content/model";
 import { indexUpload } from "@/lib/content/files";
 import { auth } from "@clerk/nextjs/server";
+import { looksLikeDocx, parseRosterDocx, rosterRowsToXlsx, type RosterPhoto } from "@/lib/rosterDocx";
+import { clearRosterPhotos, saveRosterPhotos } from "@/lib/rosterPhotos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,10 +53,14 @@ async function guard() {
 }
 
 /**
- * Upload a roster spreadsheet. Accepts multipart/form-data with a
- * single `file` field (xlsx or csv). Each row is applied to the room's
- * codes: NAME becomes the tile label, extra columns are kept as meta
- * for the eventual download round-trip.
+ * Upload a roster. Accepts multipart/form-data with a single `file`
+ * field: a spreadsheet (xlsx or csv), or a Word document (docx) whose
+ * table lists the people, with a photo in each row. Each row is applied
+ * to the room's codes: NAME becomes the tile label, extra columns are
+ * kept as meta for the eventual download round-trip, and a Word row's
+ * photo is kept for its slot (src/lib/rosterPhotos.ts). A spreadsheet
+ * leaves photos as they are; a Word upload replaces those of the slots
+ * it writes.
  */
 export async function POST(req: Request) {
   const denied = await guard();
@@ -83,10 +89,26 @@ export async function POST(req: Request) {
   const append =
     appendField === "1" || appendField === "true" || appendField === "on";
 
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const uploaded = Buffer.from(await file.arrayBuffer());
+  const uploadedName = (file instanceof File ? file.name : "") || "roster.xlsx";
+  const isDocx = looksLikeDocx({ name: uploadedName, type: file.type }, uploaded);
   let rows: ReturnType<typeof parseRoster>;
+  // A Word roster's photos, by row.
+  let photos: (RosterPhoto | undefined)[] = [];
+  // What is kept as the upload's layout for downloads: the spreadsheet as
+  // uploaded, or a Word table's rows as a spreadsheet.
+  let buffer: Buffer = uploaded;
+  let filename = uploadedName;
   try {
-    rows = parseRoster(buffer);
+    if (isDocx) {
+      const docRows = await parseRosterDocx(uploaded);
+      rows = docRows.map(({ photo: _photo, ...row }) => row);
+      photos = docRows.map((row) => row.photo);
+      buffer = rosterRowsToXlsx(rows);
+      filename = uploadedName.replace(/\.docx$/i, "") + ".xlsx";
+    } else {
+      rows = parseRoster(uploaded);
+    }
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: (e as Error).message || "Could not parse the file." },
@@ -101,7 +123,17 @@ export async function POST(req: Request) {
     );
   }
 
-  const { updated, created, slotStart, slotEnd } = await applyRoster(r, rows, { append });
+  const { updated, created, slotStart, slotEnd, slots } = await applyRoster(r, rows, { append });
+  const { userId } = await auth();
+
+  let photoResult: { saved: number; failed: number } | null = null;
+  if (isDocx) {
+    photoResult = await saveRosterPhotos(
+      r,
+      slots.map((slot, i) => ({ slot, photo: photos[i] })),
+      userId || "",
+    );
+  }
 
   // Stash the original file two ways:
   //
@@ -116,7 +148,6 @@ export async function POST(req: Request) {
   // Both writes are best-effort: a KV hiccup here shouldn't fail the
   // upload, since the codes have already been applied and downloads
   // will fall back to the derived layout.
-  const filename = (file instanceof File ? file.name : "") || "roster.xlsx";
   let savedBatch: string | null = null;
   try {
     const batch = await saveRosterBatch(r, buffer, {
@@ -127,7 +158,6 @@ export async function POST(req: Request) {
     });
     savedBatch = batch.id;
     // The admin file index (Content): a stored spreadsheet, in KV.
-    const { userId } = await auth();
     await indexUpload({
       storage: "kv",
       key: `roster:${r}:${batch.id}`,
@@ -136,7 +166,9 @@ export async function POST(req: Request) {
       eventSlug: r,
       name: filename,
       size: buffer.length,
-      contentType: storedMime(await uploadRule("roster"), { type: file.type, name: filename }),
+      contentType: isDocx
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : storedMime(await uploadRule("roster"), { type: file.type, name: filename }),
       body: buffer,
     });
   } catch (e) {
@@ -165,6 +197,8 @@ export async function POST(req: Request) {
     slotStart,
     slotEnd,
     batch: savedBatch,
+    // Word rosters: the photos kept, and any that could not be stored.
+    ...(photoResult ? { photos: photoResult.saved, photosFailed: photoResult.failed } : {}),
   });
 }
 
@@ -312,10 +346,12 @@ export async function DELETE(req: Request) {
   }
   const scope = search.get("scope");
   if (scope === "wipe") {
+    await clearRosterPhotos(r);
     await wipeRoom(r);
     return NextResponse.json({ ok: true, scope: "wipe" });
   }
   if (scope === "names") {
+    await clearRosterPhotos(r);
     const { reset } = await resetRosterMeta(r);
     return NextResponse.json({ ok: true, scope: "names", reset });
   }

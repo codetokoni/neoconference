@@ -135,6 +135,9 @@ const isPublicRoute = createRouteMatcher([
   // render the overlay; POST/PATCH/DELETE guard themselves via
   // auth() in the route so they're fine to expose here too.
   '/api/video/room/timer',
+  // The featured person's roster photo in the player's lower third. The
+  // route serves any other slot's photo only to a signed-in account.
+  '/api/video/room/photo',
   // "What did I miss?" on the player, which the streaming link shows to
   // viewers without an account. Cost-bounded in src/lib/catchUp.ts.
   '/api/video/catchup',

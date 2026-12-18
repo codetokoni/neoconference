@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Spotlight from "./Spotlight";
 import JoinLockToggle from "./JoinLockToggle";
+import RosterPhoto from "./RosterPhoto";
 
 interface Participant {
   slot: number;
@@ -14,6 +15,8 @@ interface Participant {
   /** Signed out by a moderator; nobody has joined with the code since. */
   signedOut?: boolean;
   meta?: Record<string, string>;
+  /** Roster photo URL, when their roster row had a picture. */
+  photo?: string;
 }
 
 interface RoomPayload {
@@ -361,7 +364,20 @@ function Row({
         aria-label={`Open ${p.name} fullscreen`}
       >
         <span className={slotClass}>{String(p.slot).padStart(2, "0")}</span>
-        <span className={nameClass}>{p.name}</span>
+        <RosterPhoto src={p.photo} name={p.name} size={display ? 56 : 36} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={nameClass}>{p.name}</span>
+          {p.meta?.country && (
+            <span
+              className={
+                "truncate font-mono uppercase tracking-[0.14em] text-white/55 " +
+                (display ? "text-xs" : "text-[10px]")
+              }
+            >
+              {p.meta.country}
+            </span>
+          )}
+        </span>
       </button>
       {(!display || showCodes) && <CopyCode code={p.code} name={p.name} large={display} />}
       <span className={statusClass + state.tone}>{state.label}</span>

@@ -20,6 +20,8 @@ interface Participant {
    *  video when this participant is taken to air. Optional; rooms
    *  without a roster upload have no meta. */
   meta?: Record<string, string>;
+  /** Roster photo URL, when their roster row had a picture. */
+  photo?: string;
 }
 
 interface Queue {
