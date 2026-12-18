@@ -46,7 +46,7 @@ export async function POST(req: Request) {
   if (denied) return denied;
   const r = room(req);
 
-  let body: { slug?: unknown; name?: unknown; auto?: unknown };
+  let body: { slug?: unknown; name?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -78,6 +78,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Bad slug." }, { status: 400 });
   }
 
-  const queue = await createQueue(r, slug, name, body.auto === true);
+  const queue = await createQueue(r, slug, name);
   return NextResponse.json({ ok: true, queue: publicQueue(queue) });
 }

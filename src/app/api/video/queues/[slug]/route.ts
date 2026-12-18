@@ -36,9 +36,10 @@ export async function GET(req: Request, ctx: { params: { slug: string } }) {
   const slug = slugFromParams(ctx.params);
   let q = await getQueue(r, slug);
   if (!q) return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
-  // Auto-add: everyone live who has never been in the queue joins its end.
-  // Done on read, so the queue fills while any board has it open.
-  if (q.auto) q = await addLiveToQueue(r, q, await liveStreamsInSlotOrder(r));
+  // Every queue adds live people: everyone live who has never been in the
+  // queue joins its end. Done on read, so the queue fills while any board
+  // has it open.
+  q = await addLiveToQueue(r, q, await liveStreamsInSlotOrder(r));
   return NextResponse.json(
     // `at` is the server clock at this read; a save sends it back as
     // `since` so entries added after it are kept.
@@ -60,15 +61,14 @@ export async function PATCH(req: Request, ctx: { params: { slug: string } }) {
   const r = room(req);
   const slug = slugFromParams(ctx.params);
 
-  let body: { name?: unknown; order?: unknown; auto?: unknown; since?: unknown };
+  let body: { name?: unknown; order?: unknown; since?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
   }
 
-  const patch: { name?: string; order?: string[]; auto?: boolean; since?: number } = {};
-  if (typeof body.auto === "boolean") patch.auto = body.auto;
+  const patch: { name?: string; order?: string[]; since?: number } = {};
   if (typeof body.since === "number" && Number.isFinite(body.since)) patch.since = body.since;
   if (typeof body.name === "string") {
     patch.name = body.name.slice(0, 60).trim();

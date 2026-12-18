@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/__tests__/videoQueueAuto.smoke.ts
 //
-// Queues that fill themselves with whoever is live, driven through the real
+// Every queue fills itself with whoever is live, driven through the real
 // /api/video/queues routes with KV and Clerk stood in for (./apiV1-stubs)
 // and AMS answered by a stubbed fetch. A person removed or taken to air is
 // not put straight back, and a save from a page that has not seen the
@@ -40,14 +40,14 @@ async function main() {
 
   const ROOM = "qroom";
   const base = "https://www.neoconference.app/api/video/queues";
-  type Q = { slug: string; name: string; order: string[]; auto: boolean };
+  type Q = { slug: string; name: string; order: string[] };
 
-  async function create(name: string, auto?: boolean) {
+  async function create(name: string, extra: Record<string, unknown> = {}) {
     const res = await list.POST(
       new Request(`${base}?room=${ROOM}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(auto === undefined ? { name } : { name, auto }),
+        body: JSON.stringify({ name, ...extra }),
       }),
     );
     return (await res.json()) as { ok: boolean; queue: Q };
@@ -74,12 +74,12 @@ async function main() {
   const sid = (slot: number) => people.find((p) => p.slot === slot)!.streamId;
 
   console.log("queues: add live people automatically");
-  await t("a new queue with auto on fills with everyone live, in slot order", async () => {
+  await t("a new queue fills with everyone live, in slot order", async () => {
     live.add(sid(5));
     live.add(sid(2));
     live.add(sid(7));
-    const c = await create("Testimonies", true);
-    assert.equal(c.queue.auto, true);
+    const c = await create("Testimonies");
+    assert.equal("auto" in c.queue, false, "no switch is sent to pages");
     const q = (await read("testimonies")).queue;
     assert.deepEqual(q.order, [sid(2), sid(5), sid(7)]);
   });
@@ -117,41 +117,37 @@ async function main() {
 
   await t("a person added by hand and then removed is not put back either", async () => {
     live.add(sid(8));
-    const q = await create("Prayer", false);
-    assert.equal(q.queue.auto, false);
+    // Saved before any read, so the hand-made list is all the queue has seen.
+    await create("Prayer");
     await save("prayer", { order: [sid(8)] });
     await save("prayer", { order: [] });
-    await save("prayer", { auto: true });
     const order = (await read("prayer")).queue.order;
     assert.ok(!order.includes(sid(8)), order.join(","));
   });
 
-  await t("auto off: nobody new is added; on again: the live people not yet seen join", async () => {
+  await t("the old switch does nothing: switched off, live people still join", async () => {
     await save("testimonies", { auto: false });
     live.add(sid(4));
-    assert.deepEqual((await read("testimonies")).queue.order, [sid(1), sid(5)]);
-    const on = await save("testimonies", { auto: true });
-    assert.equal(on.queue.auto, true);
     // Slots 4 and 8 are live and were never in this queue (8 went live above).
     assert.deepEqual((await read("testimonies")).queue.order, [sid(1), sid(5), sid(4), sid(8)]);
   });
 
-  await t("a queue created without the option stays as built by hand", async () => {
-    await create("Manual");
-    assert.deepEqual((await read("manual")).queue.order, []);
+  await t("a queue asked for without auto-add fills itself anyway", async () => {
+    await create("Manual", { auto: false });
+    assert.deepEqual((await read("manual")).queue.order, [sid(1), sid(2), sid(3), sid(4), sid(5), sid(7), sid(8)]);
   });
 
   await t("someone signed out by a moderator is not added", async () => {
     const six = people.find((p) => p.slot === 6)!;
     await codes.signOutCode(ROOM, six.code);
     live.add(six.streamId);
-    await create("Late", true);
+    await create("Late");
     assert.ok(!(await read("late")).queue.order.includes(six.streamId));
   });
 
   await t("AMS not answering: nothing is added and the read still works", async () => {
     amsDown = true;
-    await create("Quiet", true);
+    await create("Quiet");
     const r = await read("quiet");
     assert.equal(r.ok, true);
     assert.deepEqual(r.queue.order, []);
