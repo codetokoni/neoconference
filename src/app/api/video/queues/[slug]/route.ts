@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { SIMULCAST_MAIN } from "@/lib/simulcast";
-import { addLiveToQueue, deleteQueue, getQueue, publicQueue, updateQueue } from "@/lib/videoQueues";
+import { deleteQueue, getQueue, publicQueue, syncQueueWithLive, updateQueue } from "@/lib/videoQueues";
 import { liveStreamsInSlotOrder } from "@/lib/liveParticipants";
 
 export const runtime = "nodejs";
@@ -36,10 +36,10 @@ export async function GET(req: Request, ctx: { params: { slug: string } }) {
   const slug = slugFromParams(ctx.params);
   let q = await getQueue(r, slug);
   if (!q) return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
-  // Every queue adds live people: everyone live who has never been in the
-  // queue joins its end. Done on read, so the queue fills while any board
-  // has it open.
-  q = await addLiveToQueue(r, q, await liveStreamsInSlotOrder(r));
+  // Every queue follows who is live: everyone live who has never been in
+  // it joins its end, and someone off air for a minute leaves it until
+  // they are live again. Done on read, while any board has it open.
+  q = await syncQueueWithLive(r, q, await liveStreamsInSlotOrder(r));
   return NextResponse.json(
     // `at` is the server clock at this read; a save sends it back as
     // `since` so entries added after it are kept.
