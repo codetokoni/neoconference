@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/roles";
 import {
   createRoom,
+  deleteRoom,
   getRoom,
   isValidSlug,
   listRooms,
   normaliseSlug,
 } from "@/lib/rooms";
 import { isVideoRoomAdmin } from "@/lib/videoAdmin";
+import { SIMULCAST_MAIN } from "@/lib/simulcast";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,4 +77,30 @@ export async function POST(req: Request) {
 
   const room = await createRoom(slug, name, slotCount);
   return NextResponse.json({ ok: true, room });
+}
+
+/**
+ * Delete a room (?slug=): its codes, claims, layouts, queues and roster,
+ * then the room itself. The default room is kept: everything falls back
+ * to it when no room is named.
+ */
+export async function DELETE(req: Request) {
+  const denied = await guardAdmin();
+  if (denied) return denied;
+
+  const slug = new URL(req.url).searchParams.get("slug") ?? "";
+  if (!isValidSlug(slug)) {
+    return NextResponse.json({ ok: false, error: "Bad slug." }, { status: 400 });
+  }
+  if (slug === SIMULCAST_MAIN) {
+    return NextResponse.json(
+      { ok: false, error: "The default room can't be deleted." },
+      { status: 409 },
+    );
+  }
+  if (!(await deleteRoom(slug))) {
+    return NextResponse.json({ ok: false, error: "No such room." }, { status: 404 });
+  }
+  console.info(`[video-rooms] deleted ${slug}`);
+  return NextResponse.json({ ok: true });
 }

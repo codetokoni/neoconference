@@ -1,6 +1,6 @@
 import { kv } from "@/lib/kv";
 import { SIMULCAST_MAIN } from "@/lib/simulcast";
-import { listCodes, mintCodes } from "@/lib/participantCodes";
+import { listCodes, mintCodes, wipeRoom } from "@/lib/participantCodes";
 import { ensureRoomBroadcasts } from "@/lib/amsMainTrack";
 
 /**
@@ -111,4 +111,19 @@ export async function createRoom(
   // pre-creating means the very first broadcast just works.
   await ensureRoomBroadcasts(slug, name);
   return room;
+}
+
+/**
+ * Delete a room: its codes, claims, layouts, queues and roster go first
+ * (wipeRoom), then its registry entry, so the slug is free to use again.
+ * The default room (SIMULCAST_MAIN) is never deleted: the hub and boards
+ * fall back to it when no room is named. Returns false when there was no
+ * such room.
+ */
+export async function deleteRoom(slug: string): Promise<boolean> {
+  if (slug === SIMULCAST_MAIN) throw new Error("The default room can't be deleted.");
+  if (!(await getRoom(slug))) return false;
+  await wipeRoom(slug);
+  await kv.hdel(roomsKey(), slug);
+  return true;
 }

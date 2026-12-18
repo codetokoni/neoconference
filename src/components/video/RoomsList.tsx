@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { roomLink } from "@/lib/simulcast";
+import { roomLink, SIMULCAST_MAIN } from "@/lib/simulcast";
 
 interface Room {
   slug: string;
@@ -74,6 +74,37 @@ export default function RoomsList() {
     [name, slug, slotCount, busy, load],
   );
 
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const remove = useCallback(
+    async (room: Room) => {
+      if (deleting) return;
+      const sure = window.confirm(
+        `Delete "${room.name}" (/${room.slug})?\n\n` +
+          "Its participant codes, roster, queues and layouts are deleted too, " +
+          "and its links stop working. This can't be undone.",
+      );
+      if (!sure) return;
+      setDeleting(room.slug);
+      try {
+        const r = await fetch(`/api/video/rooms?slug=${encodeURIComponent(room.slug)}`, {
+          method: "DELETE",
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!j.ok) {
+          setErr(j.error ?? "Could not delete.");
+          return;
+        }
+        setErr(null);
+        await load();
+      } catch {
+        setErr("Could not delete.");
+      } finally {
+        setDeleting(null);
+      }
+    },
+    [deleting, load],
+  );
+
   return (
     <div className="flex flex-col gap-4">
       {err && <p className="text-sm text-red-400">{err}</p>}
@@ -139,17 +170,32 @@ export default function RoomsList() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           {rooms.map((r) => (
-            <a
+            <div
               key={r.slug}
-              href={`/video/room${roomLink(r.slug)}`}
-              className="flex flex-col gap-1.5 rounded-lg border border-white/12 bg-[#101820] p-4 transition hover:border-white/25 hover:bg-white/[0.04]"
+              className="relative flex flex-col rounded-lg border border-white/12 bg-[#101820] transition hover:border-white/25 hover:bg-white/[0.04]"
             >
-              <h3 className="text-lg font-semibold text-white">{r.name}</h3>
-              <p className="text-sm text-white/60">{r.slotCount} slots</p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/35">
-                /{r.slug}
-              </p>
-            </a>
+              <a
+                href={`/video/room${roomLink(r.slug)}`}
+                className="flex flex-col gap-1.5 p-4 pr-24"
+              >
+                <h3 className="text-lg font-semibold text-white">{r.name}</h3>
+                <p className="text-sm text-white/60">{r.slotCount} slots</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/35">
+                  /{r.slug}
+                </p>
+              </a>
+              {r.slug !== SIMULCAST_MAIN && (
+                <button
+                  type="button"
+                  onClick={() => remove(r)}
+                  disabled={deleting === r.slug}
+                  aria-label={`Delete ${r.name}`}
+                  className="absolute right-3 top-3 rounded-md border border-red-400/30 px-2.5 py-1 text-xs font-semibold text-red-300 hover:bg-red-500/15 disabled:opacity-40"
+                >
+                  {deleting === r.slug ? "Deleting…" : "Delete"}
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
