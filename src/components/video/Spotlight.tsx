@@ -270,8 +270,8 @@ export default function Spotlight({ spot, onClose, onPrev, onNext }: SpotlightPr
           </div>
         )}
         {country && (
-          <div className="text-base text-white/80 sm:text-lg">
-            <span className="text-white/50">Country:</span> {country}
+          <div className="text-lg text-white/80 sm:text-2xl">
+            <span className="text-white/50">Country:</span> <span className="font-semibold text-white">{country}</span>
           </div>
         )}
       </div>
