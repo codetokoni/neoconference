@@ -419,6 +419,10 @@ export default function SimulcastPlayer({
   const feat = useAmsMultitrack(featured?.streamId ?? "", !!featured && mode === "webrtc");
   const featStream = feat.videoStream;
   const onAir = Boolean(featured && featStream);
+  // Featured with no camera (not joined, no camera, or still connecting):
+  // their roster photo goes on air with the name banner instead. The
+  // programme's sound carries on underneath — there is no mic to switch to.
+  const photoOnAir = Boolean(featured?.photo) && !featStream && mode === "webrtc" && !pictureLocked;
 
   const activeChannel = channelById(active) ?? videoChannel;
 
@@ -927,7 +931,7 @@ export default function SimulcastPlayer({
     };
   }, [restartProg]);
 
-  const phase = onAir
+  const phase = onAir || photoOnAir
     ? "playing"
     : viewerPhase({
         statusKnown,
@@ -1030,7 +1034,7 @@ export default function SimulcastPlayer({
               data-stream-id={broadcasterId}
               data-phase={phase}
               onPlaying={() => setPlayBlocked(false)}
-              style={onAir || pictureLocked || (phase !== "playing" && phase !== "blocked") ? { visibility: "hidden" } : undefined}
+              style={onAir || photoOnAir || pictureLocked || (phase !== "playing" && phase !== "blocked") ? { visibility: "hidden" } : undefined}
             />
 
             {/* Featured participant replaces the programme picture while on air.
@@ -1044,6 +1048,21 @@ export default function SimulcastPlayer({
               style={{ display: onAir && !pictureLocked ? "block" : "none" }}
             />
             <audio ref={featAudioRef} autoPlay muted />
+
+            {/* Featured with no camera: their photo, framed, above the banner. */}
+            {photoOnAir && featured && (
+              <div className="absolute inset-0 flex items-start justify-center bg-black pb-[24%] pt-[5%]">
+                <div className="relative aspect-square h-full max-w-full">
+                  <RosterPhoto
+                    key={featured.photo}
+                    src={featured.photo}
+                    name={featured.label}
+                    fill
+                    className="rounded-xl border border-white/15 shadow-2xl"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Programme timer. Producer sets a countdown from the
                 admin panel; every viewer sees the same digits ticking
@@ -1099,10 +1118,10 @@ export default function SimulcastPlayer({
                 country come from the roster meta captured at feature
                 time, so this is a zero-network overlay: the info is
                 already in `featured`. */}
-            {onAir && featured && !pictureLocked && (
+            {(onAir || photoOnAir) && featured && !pictureLocked && (
               <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex items-center gap-3 rounded-md border-l-[3px] border-l-emerald-400 bg-gradient-to-r from-black/85 via-black/70 to-transparent px-4 py-2.5 sm:inset-x-6 sm:bottom-6 sm:max-w-[52ch] sm:gap-4 sm:px-5 sm:py-3">
                 {/* Their roster photo, when the roster came with pictures. */}
-                <RosterPhoto src={featured.photo} name={featured.label} size={56} />
+                {!photoOnAir && <RosterPhoto src={featured.photo} name={featured.label} size={56} />}
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-lg font-bold uppercase tracking-wide text-white sm:text-xl">
