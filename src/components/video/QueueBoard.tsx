@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAmsMultitrack } from "./useAmsMultitrack";
 import { useStallRestart } from "./useStallRestart";
 import Spotlight from "./Spotlight";
+import RosterPhoto from "./RosterPhoto";
 import { roomLink } from "@/lib/simulcast";
 import { fillGrid } from "@/lib/fitGrid";
 
@@ -756,9 +757,22 @@ function QueueTile({
     >
       <video ref={ref} data-stream-id={streamId} playsInline autoPlay muted className="h-full w-full object-cover" />
 
+      {/* No video: their roster photo fills the tile, dimmed so it never
+          reads as a live picture, and the status sits on it in a pill
+          (as on the camera board). */}
+      {!participant?.live && participant?.photo && (
+        <RosterPhoto src={participant.photo} name={participant.name} fill className="opacity-60 grayscale-[35%]" />
+      )}
       {!participant?.live && (
-        <span className="absolute inset-0 flex items-center justify-center px-1 text-center font-mono text-[8.5px] uppercase tracking-[0.14em] text-white/40">
-          {status}
+        <span className="absolute inset-0 flex items-center justify-center px-1 text-center">
+          <span
+            className={
+              "font-mono text-[8.5px] uppercase tracking-[0.14em] " +
+              (participant?.photo ? "rounded-sm bg-black/65 px-1.5 py-0.5 text-white/75" : "text-white/40")
+            }
+          >
+            {status}
+          </span>
         </span>
       )}
       {serverBusy && (
@@ -781,8 +795,10 @@ function QueueTile({
         </span>
       )}
 
-      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 pr-12 text-[10px] font-semibold text-white/90">
-        {participant?.name ?? streamId}
+      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 pr-12 text-[10px] font-semibold text-white/90">
+        {/* On camera, the video covers the tile: their photo goes by the name. */}
+        {participant?.live && <RosterPhoto src={participant.photo} name={participant.name} size={16} className="rounded-sm" />}
+        <span className="min-w-0 truncate">{participant?.name ?? streamId}</span>
       </span>
 
       {/* Persistent AIR button — the destructive "take to air" now
