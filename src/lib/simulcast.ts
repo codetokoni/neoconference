@@ -214,6 +214,34 @@ export function hlsUrl(streamId: string): string {
   return `${AMS_HTTP}/streams/${encodeURIComponent(streamId)}.m3u8`;
 }
 
+/** How recent the newest HLS segment must be for the stream to count as live. */
+export const HLS_FRESH_MS = 60_000;
+
+/**
+ * Whether video is arriving, judged from the stream's public HLS playlist:
+ * its newest segment's #EXT-X-PROGRAM-DATE-TIME is under a minute old.
+ * For when the REST API refuses the website. A playlist with no dates
+ * (or none at all) counts as not live, so a stale file never shows ON AIR.
+ */
+export async function hlsIsLive(streamId: string, now = Date.now()): Promise<boolean> {
+  try {
+    const r = await fetch(hlsUrl(streamId), { cache: "no-store", signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return false;
+    const text = await r.text();
+    const stamps = [...text.matchAll(/#EXT-X-PROGRAM-DATE-TIME:(\S+)/g)]
+      .map((m) => Date.parse(m[1]))
+      .filter(Number.isFinite);
+    return stamps.length > 0 && now - Math.max(...stamps) < HLS_FRESH_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** The error fetchSubtracks throws when the video server refuses the website. */
+export function isAmsRefusal(e: unknown): boolean {
+  return e instanceof Error && e.message === "AMS list 403";
+}
+
 /* ---------------- server-side only ---------------- */
 
 export const AMS_REST =
@@ -297,6 +325,10 @@ export async function isSurelyBroadcasting(streamId: string): Promise<boolean> {
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
+    // Refused, not unknown: the video server's API guard (11 Dec 2026)
+    // answers the website 403 for every room but the default one. Its
+    // public HLS playlist still says whether video is arriving.
+    if (r.status === 403) return hlsIsLive(streamId);
     if (!r.ok) return false;
     const b = (await r.json()) as AmsBroadcast;
     return b?.status === "broadcasting";
