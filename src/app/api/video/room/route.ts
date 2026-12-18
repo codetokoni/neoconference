@@ -17,7 +17,7 @@ import {
   signOutCode,
   signedOutCodes,
 } from "@/lib/participantCodes";
-import { listRosterPhotos, rosterPhotoUrl, type StoredPhoto } from "@/lib/rosterPhotos";
+import { listRosterPhotos, rosterPhotoUrl, rosterPhotosShown, type StoredPhoto } from "@/lib/rosterPhotos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -161,11 +161,14 @@ export async function GET(req: Request) {
   const from = (screen - 1) * PER_SCREEN + 1;
   const to = screen * PER_SCREEN;
 
-  // Roster photos (Word rosters): a board still shows names when they can't be read.
-  const photos = await listRosterPhotos(r).catch((e) => {
-    console.warn("[video/room] photos read failed", r, (e as Error).message);
-    return new Map<number, StoredPhoto>();
-  });
+  // Roster photos (Word rosters), when screens show them at all; a board
+  // still shows names when they can't be read.
+  const photos = rosterPhotosShown()
+    ? await listRosterPhotos(r).catch((e) => {
+        console.warn("[video/room] photos read failed", r, (e as Error).message);
+        return new Map<number, StoredPhoto>();
+      })
+    : new Map<number, StoredPhoto>();
 
   const participants = codes
     .filter((c) => all || (c.slot >= from && c.slot <= to))
