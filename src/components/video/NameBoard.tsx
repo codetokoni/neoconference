@@ -339,8 +339,8 @@ function Row({
     ? "w-10 font-mono text-sm text-white/60"
     : "w-8 font-mono text-[10px] text-white/45";
   const nameClass = display
-    ? "flex-1 truncate text-lg font-semibold text-white"
-    : "flex-1 truncate text-sm font-semibold text-white";
+    ? "flex-1 truncate text-2xl font-semibold leading-tight text-white"
+    : "flex-1 truncate text-base font-semibold text-white";
   const statusClass = display
     ? "rounded-sm border px-2 py-1 font-mono text-[11px] uppercase tracking-[0.14em] "
     : "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] ";
