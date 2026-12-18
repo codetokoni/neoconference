@@ -37,6 +37,8 @@ const ALPHABET = "ABCDEFGHJKLMNPQRTUVWXYZ2346789";
 const codesKey = (room: string) => `neo:video:codes:${room}`;
 const claimKey = (room: string, code: string) => `neo:video:claim:${room}:${code}`;
 const prefixKey = (room: string) => `neo:video:codeprefix:${room}`;
+/** Slot → its roster photo (src/lib/rosterPhotos.ts); dropped with the slot or the roster. */
+export const rosterPhotosKey = (room: string) => `neo:video:photos:${room}`;
 
 export const roomMainTrack = (room = SIMULCAST_MAIN) => `${room}-room`;
 export const participantStreamId = (room: string, slot: number) =>
@@ -213,6 +215,8 @@ export async function applyRoster(
   slotStart: number;
   /** Highest slot this upload wrote to (0 when nothing named landed). */
   slotEnd: number;
+  /** The slot each row landed in, in the order given (0 for a row that did not). */
+  slots: number[];
 }> {
   const existing = await listCodes(room);
   const bySlot = new Map(existing.map((c) => [c.slot, c]));
@@ -247,11 +251,14 @@ export async function applyRoster(
   let updated = 0;
   let slotStart = Number.POSITIVE_INFINITY;
   let slotEnd = 0;
+  const slots: number[] = [];
   for (const r of rows) {
+    slots.push(0);
     const cur = bySlot.get(r.slot);
     if (!cur) continue;
     const name = r.name.trim();
     if (!name) continue;
+    slots[slots.length - 1] = r.slot;
     const next: ParticipantCode = {
       ...cur,
       name,
@@ -269,6 +276,7 @@ export async function applyRoster(
     created,
     slotStart: Number.isFinite(slotStart) ? slotStart : 0,
     slotEnd,
+    slots,
   };
 }
 
@@ -392,6 +400,7 @@ export async function deleteParticipant(
   const key = keyForCode(cur.code);
   await kv.hdel(codesKey(room), key);
   await kv.del(claimKey(room, key));
+  await kv.hdel(rosterPhotosKey(room), String(slot));
   return { deleted: true };
 }
 
@@ -418,6 +427,7 @@ export async function resetRosterMeta(room: string): Promise<{ reset: number }> 
   }
   await kv.hset(codesKey(room), record);
   await kv.del(`neo:video:rosterfile:${room}`);
+  await kv.del(rosterPhotosKey(room));
   return { reset: existing.length };
 }
 
@@ -441,6 +451,7 @@ export async function wipeRoom(room: string): Promise<void> {
     kv.del(`neo:video:preview:${room}`),
     kv.del(`neo:video:rosterfile:${room}`),
     kv.del(`neo:video:rosterbatches:${room}`),
+    kv.del(rosterPhotosKey(room)),
   ]);
   const patterns = [
     `neo:video:layout:${room}:*`,

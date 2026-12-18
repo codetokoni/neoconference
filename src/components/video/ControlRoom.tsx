@@ -18,6 +18,8 @@ interface Participant {
   /** Signed out by a moderator; nobody has joined with the code since. */
   signedOut?: boolean;
   meta?: Record<string, string>;
+  /** Roster photo URL, when their roster row had a picture. */
+  photo?: string;
 }
 
 interface RoomPayload {

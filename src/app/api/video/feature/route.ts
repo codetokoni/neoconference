@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
 import { SIMULCAST_MAIN, featuredKey, type FeaturedState } from "@/lib/simulcast";
+import { photoUrlForStream } from "@/lib/rosterPhotos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,11 +68,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, featured: null });
   }
 
+  const photo = await photoUrlForStream(r, streamId);
   const featured: FeaturedState = {
     streamId,
     label: cleanText(body.label, 64) ?? streamId,
     condition: cleanText(body.condition, 200),
     country: cleanText(body.country, 60),
+    ...(photo ? { photo } : {}),
     at: Date.now(),
   };
 

@@ -185,6 +185,12 @@ export interface FeaturedState {
    */
   condition?: string;
   country?: string;
+  /**
+   * Their roster photo (/api/video/room/photo…), when the roster came
+   * from a Word list with pictures. Looked up by the server at
+   * feature-time, never taken from the request.
+   */
+  photo?: string;
   at: number;
 }
 

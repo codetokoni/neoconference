@@ -16,6 +16,7 @@ import {
   signOutCode,
   signedOutCodes,
 } from "@/lib/participantCodes";
+import { listRosterPhotos, rosterPhotoUrl, type StoredPhoto } from "@/lib/rosterPhotos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -155,6 +156,12 @@ export async function GET(req: Request) {
   const from = (screen - 1) * PER_SCREEN + 1;
   const to = screen * PER_SCREEN;
 
+  // Roster photos (Word rosters): a board still shows names when they can't be read.
+  const photos = await listRosterPhotos(r).catch((e) => {
+    console.warn("[video/room] photos read failed", r, (e as Error).message);
+    return new Map<number, StoredPhoto>();
+  });
+
   const participants = codes
     .filter((c) => all || (c.slot >= from && c.slot <= to))
     .map((c) => ({
@@ -169,6 +176,8 @@ export async function GET(req: Request) {
       // Spotlight can show it. Undefined for rooms that never had a
       // roster uploaded.
       meta: c.meta,
+      // Their photo's URL, when the roster had one for them.
+      photo: photos.has(c.slot) ? rosterPhotoUrl(r, c.slot, photos.get(c.slot)!) : undefined,
     }));
 
   return NextResponse.json(

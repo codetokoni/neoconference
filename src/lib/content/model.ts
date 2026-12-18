@@ -241,9 +241,15 @@ const CHAT_DEFAULT_MIMES: KnownMime[] = [...CHAT_UPLOAD_ALLOWED].filter(isKnownM
 export const DEFAULT_UPLOAD_RULES: Record<UploadKind, UploadRule> = {
   chat: { maxBytes: CHAT_UPLOAD_MAX_BYTES, mimes: CHAT_DEFAULT_MIMES },
   group: { maxBytes: CHAT_UPLOAD_MAX_BYTES, mimes: CHAT_DEFAULT_MIMES },
+  // A Word roster carries a photo per person, so it is allowed more room.
   roster: {
-    maxBytes: 5 * 1024 * 1024,
-    mimes: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv"],
+    maxBytes: 25 * 1024 * 1024,
+    mimes: [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "text/csv",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
   },
   // Screenshots, PDFs and text: enough to show a problem (src/lib/support/tickets.ts).
   support: { maxBytes: 5 * 1024 * 1024, mimes: ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"] },

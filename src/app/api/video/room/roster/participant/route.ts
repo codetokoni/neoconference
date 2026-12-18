@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/roles";
 import { SIMULCAST_MAIN } from "@/lib/simulcast";
 import { addParticipant, deleteParticipant, updateParticipant } from "@/lib/participantCodes";
+import { clearRosterPhotos } from "@/lib/rosterPhotos";
 import { isVideoRoomAdmin } from "@/lib/videoAdmin";
 
 export const runtime = "nodejs";
@@ -127,6 +128,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ ok: false, error: "Bad slot." }, { status: 400 });
   }
 
+  await clearRosterPhotos(r, [Math.floor(slot)]);
   const result = await deleteParticipant(r, slot);
   return NextResponse.json({ ok: true, deleted: result.deleted, slot });
 }
