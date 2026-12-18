@@ -4,19 +4,23 @@ import { useState } from "react";
 
 /**
  * A person's roster photo (from a Word roster; src/lib/rosterPhotos.ts),
- * cropped to a square. Nothing at all when they have none, or it fails
- * to load, so the name beside it simply takes the room.
+ * cropped to a square, or with `fill` covering the box it sits in (a
+ * camera-board tile with no video). Nothing at all when they have none,
+ * or it fails to load, so what is beside or behind it simply shows.
  */
 export default function RosterPhoto({
   src,
   name,
-  size,
+  size = 0,
+  fill = false,
   className = "",
 }: {
   src?: string;
   name: string;
-  /** Edge in pixels. */
-  size: number;
+  /** Edge in pixels; ignored with `fill`. */
+  size?: number;
+  /** Cover the nearest positioned box instead of a square of `size`. */
+  fill?: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
@@ -26,13 +30,16 @@ export default function RosterPhoto({
     <img
       src={src}
       alt={`Photo of ${name}`}
-      width={size}
-      height={size}
+      {...(fill ? {} : { width: size, height: size, style: { width: size, height: size } })}
       loading="lazy"
       decoding="async"
+      draggable={false}
       onError={() => setFailed(src)}
-      style={{ width: size, height: size }}
-      className={"shrink-0 rounded-md border border-white/15 bg-white/[0.04] object-cover " + className}
+      className={
+        (fill
+          ? "pointer-events-none absolute inset-0 h-full w-full object-cover "
+          : "shrink-0 rounded-md border border-white/15 bg-white/[0.04] object-cover ") + className
+      }
     />
   );
 }
