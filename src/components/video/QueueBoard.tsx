@@ -703,6 +703,8 @@ function QueueTile({
   onPreview: () => void;
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
+  // Frames on screen: until then (no camera, connecting) the photo shows.
+  const [playing, setPlaying] = useState(false);
   const enabled = Boolean(participant?.live) && Boolean(streamId);
   const { videoStream, restart, state, refusal } = useAmsMultitrack(streamId, enabled);
   useStallRestart(ref, enabled && state === "playing", restart);
@@ -755,12 +757,21 @@ function QueueTile({
             : streamId
       }
     >
-      <video ref={ref} data-stream-id={streamId} playsInline autoPlay muted className="h-full w-full object-cover" />
+      <video
+        ref={ref}
+        data-stream-id={streamId}
+        playsInline
+        autoPlay
+        muted
+        onPlaying={() => setPlaying(true)}
+        onEmptied={() => setPlaying(false)}
+        className="h-full w-full object-cover"
+      />
 
       {/* No video: their roster photo fills the tile, dimmed so it never
           reads as a live picture, and the status sits on it in a pill
           (as on the camera board). */}
-      {!participant?.live && participant?.photo && (
+      {!playing && participant?.photo && (
         <RosterPhoto src={participant.photo} name={participant.name} fill className="opacity-60 grayscale-[35%]" />
       )}
       {!participant?.live && (
@@ -797,7 +808,7 @@ function QueueTile({
 
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 pr-12 text-[10px] font-semibold text-white/90">
         {/* On camera, the video covers the tile: their photo goes by the name. */}
-        {participant?.live && <RosterPhoto src={participant.photo} name={participant.name} size={16} className="rounded-sm" />}
+        {playing && participant && <RosterPhoto src={participant.photo} name={participant.name} size={16} className="rounded-sm" />}
         <span className="min-w-0 truncate">{participant?.name ?? streamId}</span>
       </span>
 

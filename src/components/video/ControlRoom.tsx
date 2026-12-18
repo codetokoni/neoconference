@@ -70,6 +70,8 @@ function Tile({
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
   const [over, setOver] = useState(false);
+  // Frames on screen: until then (no camera, connecting) the photo shows.
+  const [playing, setPlaying] = useState(false);
 
   const enabled = p.live && Boolean(p.streamId);
   const { videoStream, restart, state, refusal } = useAmsMultitrack(p.streamId, enabled);
@@ -130,11 +132,20 @@ function Tile({
         over ? "ring-2 ring-emerald-400" : "",
       ].join(" ")}
     >
-      <video ref={ref} data-stream-id={p.streamId} playsInline autoPlay muted className="h-full w-full object-cover" />
+      <video
+        ref={ref}
+        data-stream-id={p.streamId}
+        playsInline
+        autoPlay
+        muted
+        onPlaying={() => setPlaying(true)}
+        onEmptied={() => setPlaying(false)}
+        className="h-full w-full object-cover"
+      />
 
-      {/* No video: their roster photo fills the tile, dimmed so it never
-          reads as a live picture, and the status sits on it in a pill. */}
-      {!p.live && p.photo && <RosterPhoto src={p.photo} name={p.name} fill className="opacity-60 grayscale-[35%]" />}
+      {/* No video playing: their roster photo fills the tile, dimmed so it
+          never reads as a live picture; the status sits on it in a pill. */}
+      {!playing && p.photo && <RosterPhoto src={p.photo} name={p.name} fill className="opacity-60 grayscale-[35%]" />}
       {!p.live && (
         <span className="absolute inset-0 flex items-center justify-center">
           <span
@@ -200,7 +211,7 @@ function Tile({
 
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 text-[10px] font-semibold text-white/90">
         {/* On camera, the video covers the tile: their photo goes by the name. */}
-        {p.live && <RosterPhoto src={p.photo} name={p.name} size={16} className="rounded-sm" />}
+        {playing && <RosterPhoto src={p.photo} name={p.name} size={16} className="rounded-sm" />}
         <span className="min-w-0 truncate">{p.name}</span>
       </span>
     </div>
