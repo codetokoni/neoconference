@@ -370,8 +370,8 @@ function Row({
           {p.meta?.country && (
             <span
               className={
-                "truncate font-mono uppercase tracking-[0.14em] text-white/55 " +
-                (display ? "text-xs" : "text-[10px]")
+                "truncate font-mono uppercase tracking-[0.08em] text-white/70 " +
+                (display ? "text-base" : "text-xs")
               }
             >
               {p.meta.country}
