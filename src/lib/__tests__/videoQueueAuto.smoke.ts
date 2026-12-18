@@ -236,6 +236,22 @@ async function main() {
     assert.ok(!(await read("offair")).queue.order.includes(sid(2)));
   });
 
+  await t("added automatically before live tracking was kept: still leaves when off air", async () => {
+    // A queue as stored before liveAt existed: added while live (addedAt), no liveAt.
+    const { kv } = await import("../kv");
+    live.add(sid(5));
+    await kv.hset(`neo:video:queues:${ROOM}`, {
+      older: JSON.stringify({ name: "Older", order: [sid(5)], seen: [sid(5)], addedAt: { [sid(5)]: clock } }),
+    });
+    live.delete(sid(5));
+    assert.equal((await read("older")).queue.order[0], sid(5)); // off air: still there
+    later(60_000);
+    assert.ok(!(await read("older")).queue.order.includes(sid(5)));
+    live.add(sid(5));
+    assert.equal((await read("older")).queue.order.at(-1), sid(5)); // back at the end
+    live.delete(sid(5));
+  });
+
   await t("nobody live at all: everyone who was live leaves after a minute", async () => {
     live.clear();
     await read("offair");

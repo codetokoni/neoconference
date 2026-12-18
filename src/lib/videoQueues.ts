@@ -196,7 +196,9 @@ export async function syncQueueWithLive(
       continue;
     }
     // Staged by hand and not live yet: stays until they have been live.
-    if (liveAt[sid] === undefined) {
+    // Someone the queue added itself was live then (addedAt), including
+    // those added before liveAt was kept.
+    if (liveAt[sid] === undefined && addedAt[sid] === undefined) {
       order.push(sid);
       continue;
     }
