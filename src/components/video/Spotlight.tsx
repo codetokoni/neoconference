@@ -259,8 +259,8 @@ export default function Spotlight({ spot, onClose, onPrev, onNext }: SpotlightPr
         </div>
       </div>
 
-      <div className="absolute bottom-6 left-1/2 flex max-w-[min(720px,92vw)] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-white/15 bg-black/70 px-6 py-4 text-center backdrop-blur">
-        <span className="text-2xl font-bold text-white sm:text-3xl">{spot.name}</span>
+      <div className="absolute bottom-6 left-1/2 flex max-w-[min(960px,94vw)] -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-white/15 bg-black/70 px-6 py-4 text-center backdrop-blur">
+        <span className="text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-5xl">{spot.name}</span>
         {condition && (
           <div className="flex flex-col gap-0.5">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/45">
