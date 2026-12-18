@@ -179,8 +179,7 @@ export async function regenerateCodes(
 
   // Old claim locks are keyed by the old normalised code and would
   // otherwise become undeletable orphans until their TTL expires.
-  const claimKeys = await kv.keys(`neo:video:claim:${room}:*`);
-  if (claimKeys.length) await kv.del(...(claimKeys as [string, ...string[]]));
+  await deleteMatching(`neo:video:claim:${room}:*`);
 
   return { regenerated: existing.length };
 }
@@ -460,10 +459,21 @@ export async function wipeRoom(room: string): Promise<void> {
     `neo:video:queues:${room}:*`,
     `neo:video:rosterbatch:${room}:*`,
   ];
-  for (const pattern of patterns) {
-    const keys = await kv.keys(pattern);
+  for (const pattern of patterns) await deleteMatching(pattern);
+}
+
+/**
+ * Delete every key matching a glob. Walks the keyspace with SCAN: the
+ * live database refuses KEYS outright ("total number of keys is too
+ * large"), which made room delete and code regeneration fail half-done.
+ */
+async function deleteMatching(match: string): Promise<void> {
+  let cursor: string | number = 0;
+  do {
+    const [next, keys] = (await kv.scan(cursor, { match, count: 1000 })) as [string | number, string[]];
     if (keys.length) await kv.del(...(keys as [string, ...string[]]));
-  }
+    cursor = next;
+  } while (String(cursor) !== "0");
 }
 
 export async function lookupCode(room: string, raw: string): Promise<ParticipantCode | null> {

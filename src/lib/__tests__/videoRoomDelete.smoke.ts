@@ -30,6 +30,9 @@ g.__users = {
   user_staff: { emails: ["staff@example.com"], role: "staff" },
 };
 g.__who = "user_admin";
+// Production refuses KEYS (too many keys); deleting must work by SCAN,
+// and SCAN answers a few keys at a time.
+Object.assign(globalThis, { __kvKeysDisabled: true, __kvScanPage: 2 });
 
 let n = 0;
 const t = async (name: string, fn: () => Promise<void>) => {
@@ -79,7 +82,7 @@ async function main() {
     const kv = (await import("../kv")).kv;
     const first = (await codes.listCodes("global-men-crusade"))[0];
     await kv.set(`neo:video:claim:global-men-crusade:${first.code}`, "device-1");
-    await kv.set("neo:video:layout:global-men-crusade:1", { tiles: [] });
+    for (const screen of [1, 2, 3]) await kv.set(`neo:video:layout:global-men-crusade:${screen}`, { tiles: [] });
     await kv.set("neo:video:queues:global-men-crusade:main", { order: [] });
     await kv.set("neo:video:featured:global-men-crusade", "slot-1");
     assert.ok(keysOf("global-men-crusade").length >= 6);
@@ -113,6 +116,26 @@ async function main() {
   await t("other rooms keep their codes", async () => {
     assert.equal((await codes.listCodes("hslhs")).length, 3);
     assert.equal((await codes.listCodes(SIMULCAST_MAIN)).length, 2);
+  });
+
+  await t("new codes clear the old codes' claims", async () => {
+    const kv = (await import("../kv")).kv;
+    for (const c of await codes.listCodes("hslhs")) await kv.set(`neo:video:claim:hslhs:${c.code}`, "device-1");
+    assert.equal((await codes.regenerateCodes("hslhs")).regenerated, 3);
+    assert.equal(keysOf("hslhs").some((k) => k.includes(":claim:")), false);
+    assert.equal((await codes.listCodes("hslhs")).length, 3);
+  });
+
+  await t("a room an earlier delete left half done can still be deleted", async () => {
+    // As on production 18 Dec: its codes went, then the delete failed
+    // before taking it off the list.
+    assert.equal((await create("Half Gone", "half-gone")).ok, true);
+    const kv = (await import("../kv")).kv;
+    await kv.del("neo:video:codes:half-gone");
+    await kv.set("neo:video:layout:half-gone:1", { tiles: [] });
+    assert.equal((await del("half-gone")).status, 200);
+    assert.equal((await list()).includes("half-gone"), false);
+    assert.deepEqual(keysOf("half-gone"), []);
   });
 
   await t("deleting it again says there is no such room", async () => {
