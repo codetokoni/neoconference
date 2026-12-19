@@ -1,4 +1,4 @@
-# falf.tv in seven languages
+# falf.tv in eight languages
 
 `public/falf-tv/languages.js` is a drop-in script for FALF TV's website
 (https://www.falf.tv, a PHP site we do not host or change). It adds a
@@ -6,7 +6,8 @@ language menu beside English with:
 
 - **Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic) and Yorùbá**, the five
   most-spoken languages in Africa;
-- **Français and Português**, asked for by FALF.
+- **Français and Português**, asked for by FALF;
+- **Igbo**, added on 19 Dec 2026 for FALF's Nigerian viewers.
 
 Once this is merged and deployed, it is served at
 `https://neolinguameet.com/falf-tv/languages.js`.
@@ -23,7 +24,37 @@ Once this is merged and deployed, it is served at
   NeoLinguaMeet player for that room on the chosen language, in a new tab
   (`https://neolinguameet.com/video/dashboard?room=fala2026&lang=fr`):
   - Français, Português, Arabic: the human interpreters' booths;
-  - Kiswahili, Hausa: live captions, read aloud by the browser.
+  - Kiswahili, Hausa, Igbo: live captions, read aloud by the browser.
+
+In Kiswahili, Hausa and Igbo the captions also show on falf.tv's own player
+(over `#livePlayer`, else the page's first `<video>`), read aloud while the
+programme's sound dips to a quarter; a "Read aloud" button beside the menu
+turns the voice off. They come from the translation worker's feed,
+`https://translate.neoconference.app/translations/<room>/<lang>` (the one the
+player reads; open to any site). `data-captions="off"` turns them off, or
+`data-captions="<url>"` points at another feed.
+
+### Igbo in a natural voice (Spitch)
+
+Igbo captions are read in a natural Igbo voice from
+[Spitch](https://developers.spitch.app), which Cartesia (the meetings'
+natural voice) does not speak. The page asks
+`GET /api/video/speak?lang=ig&text=<sentence>` on NeoLinguaMeet for each
+sentence (public, open to any site; `src/lib/videoVoice.ts`):
+
+- each sentence is made once and kept a day (KV, and the CDN through
+  `Cache-Control: public, s-maxage=86400`), so every viewer after the first
+  costs nothing; while one request makes it, the others wait for it;
+- `SPITCH_API_KEY` (Vercel, server only) switches it on. Without it, past
+  the day's cap, or when Spitch fails, the route answers 204 with
+  `X-Voice-Status` and the page reads with the browser's voice, as before;
+- `VIDEO_VOICE_DAILY_CHARS` caps the characters made a UTC day across all
+  rooms (default 150,000, about three hours of speech; Spitch charges
+  $0.0014 a second of audio, so about $15–20 on a day that reaches it);
+- `VIDEO_VOICE_LANGS` lists the languages offered (default `ig`);
+  `SPITCH_VOICES="ig=obinna"` picks another of Spitch's Igbo voices
+  (Obinna, Ngozi, Amara, Ebuka; default Ngozi);
+- 90 new sentences a minute per address.
 
   Amharic and Yorùbá get no Listen button: the translation service (DeepL)
   does not translate into them, so the player could only play the English
@@ -95,7 +126,8 @@ column in `ROWS`. Oromo is a close sixth.
 
 Each phrase is one row of `ROWS` in `languages.js`: the English exactly as
 the page shows it, then Kiswahili, Arabic, Hausa, Amharic, Yorùbá, French,
-Portuguese. The translations were written on 19 Dec 2026 and have not yet
+Portuguese, Igbo (the columns' order; the menu lists Igbo after Yorùbá). The
+translations were written on 19 Dec 2026 and have not yet
 been read by a native speaker of each language; corrections are one-line
 edits. A phrase the page adds later shows in English until a row is added
-for it. `npm run test:smoke -- falfTv` checks every row has all seven.
+for it. `npm run test:smoke -- falfTv` checks every row has all eight.
