@@ -686,7 +686,7 @@ function QueueTile({
   // A phone locked or in the background sends black: keep their last good
   // picture up until the live one is back.
   const holdRef = useRef<HTMLCanvasElement | null>(null);
-  const held = useHeldFrame(ref, holdRef, enabled && Boolean(videoStream));
+  const held = useHeldFrame(ref, holdRef, enabled && Boolean(videoStream), streamId);
   const serverBusy = enabled && refusal === "highResourceUsage";
 
   useEffect(() => {
