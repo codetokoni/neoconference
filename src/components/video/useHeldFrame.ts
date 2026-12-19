@@ -8,6 +8,19 @@ const SAMPLE_MS = 1000;
 const BAD_SAMPLES = 2;
 
 /**
+ * Each participant's last good picture, by stream id, kept for the life of
+ * the page. A tile is rebuilt when its person drops off the queue and comes
+ * back, and the copy inside the old tile went with it (Careen, 19 Dec 2026).
+ */
+const saved = new Map<string, HTMLCanvasElement>();
+
+function copyInto(to: HTMLCanvasElement, from: CanvasImageSource, w: number, h: number) {
+  if (to.width !== w) to.width = w;
+  if (to.height !== h) to.height = h;
+  to.getContext("2d")?.drawImage(from, 0, 0, w, h);
+}
+
+/**
  * Whether a small thumbnail (RGBA bytes) shows a picture: not black and not
  * one flat colour. A phone that is locked or has the page in the background
  * sends black or a single grey; a real camera picture has some light and
@@ -37,11 +50,14 @@ export function isPicture(rgba: Uint8ClampedArray | Uint8Array): boolean {
  * copied into `holdRef` (a canvas laid over the video), and after two bad
  * looks in a row, or as soon as the stream itself is gone, `true` comes back
  * so the tile shows that copy instead. The next good picture takes over again.
+ * With `key` (the stream id) the picture outlives the tile: a person who
+ * drops off the queue and comes back gets their last picture straight away.
  */
 export function useHeldFrame(
   videoRef: RefObject<HTMLVideoElement | null>,
   holdRef: RefObject<HTMLCanvasElement | null>,
   live: boolean,
+  key?: string,
 ): boolean {
   const [held, setHeld] = useState(false);
   const hasGood = useRef(false);
@@ -54,6 +70,14 @@ export function useHeldFrame(
     probe.height = 24;
     const g = probe.getContext("2d", { willReadFrequently: true });
     if (!g) return;
+
+    // A picture saved by an earlier tile for this person.
+    const earlier = key ? saved.get(key) : undefined;
+    if (earlier && !hasGood.current && holdRef.current) {
+      copyInto(holdRef.current, earlier, earlier.width, earlier.height);
+      hasGood.current = true;
+      if (!live) setHeld(true);
+    }
 
     const tick = () => {
       const v = videoRef.current;
@@ -69,9 +93,15 @@ export function useHeldFrame(
         }
       }
       if (good) {
-        if (hold.width !== v.videoWidth) hold.width = v.videoWidth;
-        if (hold.height !== v.videoHeight) hold.height = v.videoHeight;
-        hold.getContext("2d")?.drawImage(v, 0, 0, hold.width, hold.height);
+        copyInto(hold, v, v.videoWidth, v.videoHeight);
+        if (key) {
+          let keep = saved.get(key);
+          if (!keep) {
+            keep = document.createElement("canvas");
+            saved.set(key, keep);
+          }
+          copyInto(keep, hold, hold.width, hold.height);
+        }
         hasGood.current = true;
         bad.current = 0;
         setHeld(false);
@@ -84,7 +114,7 @@ export function useHeldFrame(
     tick();
     const t = setInterval(tick, SAMPLE_MS);
     return () => clearInterval(t);
-  }, [videoRef, holdRef, live]);
+  }, [videoRef, holdRef, live, key]);
 
   return held;
 }
