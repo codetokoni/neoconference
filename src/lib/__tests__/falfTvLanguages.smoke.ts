@@ -11,7 +11,8 @@
 //   on (a booth or captions), so Amharic and Yorùbá, which DeepL does not
 //   translate into, get no button that would open the player in English;
 // - captions on falf.tv's own player exactly for the languages the player
-//   captions (its "-t-" channels), the same feed.
+//   captions (its "-t-" channels), the same feed, and a natural voice for
+//   Igbo, the language /api/video/speak offers (src/lib/videoVoice.ts).
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +21,7 @@ import vm from "node:vm";
 import { channelIdForLang, channelsForRoom, machineChannelsForRoom } from "../simulcast";
 
 type Menu = {
-  languages: { code: string; name: string; listen: boolean; captions: boolean }[];
+  languages: { code: string; name: string; listen: boolean; captions: boolean; natural: boolean }[];
   rows: string[][];
   lookup: (text: string, lang: string) => string | null;
 };
@@ -84,6 +85,9 @@ for (const l of menu.languages) {
   assert.equal(l.captions, Boolean(id && id.includes("-t-")), `${l.code}: captions on falf.tv as on the player`);
 }
 assert.equal(menu.languages.filter((l) => l.captions).map((l) => l.code).join(","), "sw,ha,ig");
+// A natural voice (Spitch, /api/video/speak) where the server offers one.
+assert.equal(menu.languages.filter((l) => l.natural).map((l) => l.code).join(","), "ig");
+assert.ok(source.includes('"/api/video/speak?lang="'), "the route the natural voice comes from");
 assert.ok(source.includes('"https://translate.neoconference.app"'), "the captions feed the player reads");
 
 // The player's side of the link.

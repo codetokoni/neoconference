@@ -34,6 +34,28 @@ turns the voice off. They come from the translation worker's feed,
 player reads; open to any site). `data-captions="off"` turns them off, or
 `data-captions="<url>"` points at another feed.
 
+### Igbo in a natural voice (Spitch)
+
+Igbo captions are read in a natural Igbo voice from
+[Spitch](https://developers.spitch.app), which Cartesia (the meetings'
+natural voice) does not speak. The page asks
+`GET /api/video/speak?lang=ig&text=<sentence>` on NeoLinguaMeet for each
+sentence (public, open to any site; `src/lib/videoVoice.ts`):
+
+- each sentence is made once and kept a day (KV, and the CDN through
+  `Cache-Control: public, s-maxage=86400`), so every viewer after the first
+  costs nothing; while one request makes it, the others wait for it;
+- `SPITCH_API_KEY` (Vercel, server only) switches it on. Without it, past
+  the day's cap, or when Spitch fails, the route answers 204 with
+  `X-Voice-Status` and the page reads with the browser's voice, as before;
+- `VIDEO_VOICE_DAILY_CHARS` caps the characters made a UTC day across all
+  rooms (default 150,000, about three hours of speech; Spitch charges
+  $0.0014 a second of audio, so about $15–20 on a day that reaches it);
+- `VIDEO_VOICE_LANGS` lists the languages offered (default `ig`);
+  `SPITCH_VOICES="ig=obinna"` picks another of Spitch's Igbo voices
+  (Obinna, Ngozi, Amara, Ebuka; default Ngozi);
+- 90 new sentences a minute per address.
+
   Amharic and Yorùbá get no Listen button: the translation service (DeepL)
   does not translate into them, so the player could only play the English
   floor. `falfTvLanguages.smoke.ts` fails if that changes, so the button can

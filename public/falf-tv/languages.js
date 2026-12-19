@@ -12,8 +12,10 @@
  * or Arabic interpreter, or live captions read aloud in Kiswahili, Hausa
  * or Igbo.
  * In Kiswahili, Hausa and Igbo the live captions also show on falf.tv's own
- * player, over the picture, and are read aloud by the browser while the
- * programme's sound dips under them. A "Read aloud" button beside the menu
+ * player, over the picture, and are read aloud while the programme's sound
+ * dips under them: Igbo in a natural Igbo voice (Spitch, made by
+ * NeoLinguaMeet's /api/video/speak), the others by the browser, as is Igbo
+ * when no natural voice can be had. A "Read aloud" button beside the menu
  * turns the voice off and on.
  * Amharic and Yorùbá have no live captions yet (the translation service has
  * no Amharic or Yorùbá), so for them only the page is translated.
@@ -60,7 +62,7 @@
     { code: "ha", name: "Hausa", listen: true, captions: true },
     { code: "am", name: "አማርኛ" },
     { code: "yo", name: "Yorùbá" },
-    { code: "ig", name: "Igbo", listen: true, captions: true },
+    { code: "ig", name: "Igbo", listen: true, captions: true, natural: true },
     { code: "fr", name: "Français", listen: true },
     { code: "pt", name: "Português", listen: true },
   ];
@@ -241,7 +243,13 @@
 
   var api = {
     languages: LANGS.map(function (l) {
-      return { code: l.code, name: l.name, listen: Boolean(l.listen), captions: Boolean(l.captions) };
+      return {
+        code: l.code,
+        name: l.name,
+        listen: Boolean(l.listen),
+        captions: Boolean(l.captions),
+        natural: Boolean(l.natural),
+      };
     }),
     rows: ROWS,
     lookup: lookup,
@@ -528,7 +536,22 @@
   /* ------------------------------------------------------------ captions */
 
   // The caption over the player, the feed it comes from, and the voice.
-  var cc = { es: null, box: null, line: null, video: null, voice: true, spoken: 0, speaking: 0, gen: 0, hide: 0, volume: null };
+  var cc = {
+    es: null,
+    box: null,
+    line: null,
+    video: null,
+    voice: true,
+    natural: true, // false once the natural voice is not to be had this visit
+    spoken: 0,
+    speaking: 0,
+    gen: 0,
+    hide: 0,
+    volume: null,
+    queue: [], // sentences to read, in order; the first is being read
+    busy: false,
+    audio: null,
+  };
 
   function captionsFor(code) {
     var info = langInfo(code);
@@ -551,9 +574,24 @@
     }
   }
 
-  // Stops whatever is being read, now.
+  // Stops whatever is being read, now, and forgets what was waiting.
   function quiet() {
     cc.gen += 1;
+    var q = cc.queue;
+    cc.queue = [];
+    for (var i = 0; i < q.length; i++) {
+      q[i].dropped = true;
+      if (q[i].url) w.URL.revokeObjectURL(q[i].url);
+    }
+    if (cc.audio) {
+      try {
+        cc.audio.pause();
+      } catch (_e) {
+        /* already stopped */
+      }
+      cc.audio = null;
+    }
+    cc.busy = false;
     try {
       if (w.speechSynthesis) w.speechSynthesis.cancel();
     } catch (_e) {
@@ -562,44 +600,129 @@
     setSpeaking(0);
   }
 
+  function naturalFor(lang) {
+    var info = langInfo(lang);
+    return Boolean(info && info.natural && cc.natural && typeof w.fetch === "function" && w.URL && w.URL.createObjectURL);
+  }
+
+  // The sentence in a natural voice, from NeoLinguaMeet; item.url stays empty
+  // when there is none, and the browser's voice reads it instead.
+  function fetchClip(item) {
+    var url = base + "/api/video/speak?lang=" + encodeURIComponent(item.lang) + "&text=" + encodeURIComponent(item.text);
+    return w
+      .fetch(url)
+      .then(function (r) {
+        if (r.status === 200) {
+          return r.blob().then(function (b) {
+            if (!item.dropped) item.url = w.URL.createObjectURL(b);
+          });
+        }
+        // Not to be had today (no key, not offered, the day's cap): stop asking.
+        if (/^(language|not_configured|capped)$/.test(r.headers.get("X-Voice-Status") || "")) cc.natural = false;
+      })
+      .catch(function () {
+        /* the browser's voice, this once */
+      });
+  }
+
   function speak(line, lang) {
-    var synth = w.speechSynthesis;
-    if (!cc.voice || !synth || typeof w.SpeechSynthesisUtterance !== "function") return;
+    if (!cc.voice) return;
     if (typeof line.seq === "number") {
       if (line.seq <= cc.spoken) return;
       cc.spoken = line.seq;
     }
-    var u = new w.SpeechSynthesisUtterance(line.text);
-    u.lang = lang;
+    var item = { text: line.text, lang: lang, url: null };
+    item.ready = naturalFor(lang) ? fetchClip(item) : Promise.resolve();
+    cc.queue.push(item);
+    setSpeaking(cc.speaking + 1);
+    // Fallen behind the speaker: drop the oldest waiting sentences, not the live ones.
+    while (cc.queue.length > 4) {
+      var dropped = cc.queue.splice(1, 1)[0];
+      dropped.dropped = true;
+      if (dropped.url) w.URL.revokeObjectURL(dropped.url);
+      setSpeaking(cc.speaking - 1);
+    }
+    next();
+  }
+
+  // Reads the first waiting sentence, then the next, one at a time.
+  function next() {
+    if (cc.busy || !cc.queue.length) return;
+    cc.busy = true;
+    var item = cc.queue[0];
+    var gen = cc.gen;
+    item.ready.then(function () {
+      if (gen !== cc.gen) return;
+      var finished = false;
+      function done(blocked) {
+        if (finished || gen !== cc.gen) return;
+        finished = true;
+        cc.queue.shift();
+        if (item.url) w.URL.revokeObjectURL(item.url);
+        cc.audio = null;
+        cc.busy = false;
+        setSpeaking(cc.speaking - 1);
+        // A browser that wants a click first: the button says the voice is
+        // off, and pressing it is that click.
+        if (blocked) {
+          cc.voice = false;
+          paintVoice();
+          quiet();
+          return;
+        }
+        next();
+      }
+      if (item.url) playClip(item, done);
+      else readAloud(item, done);
+    });
+  }
+
+  function playClip(item, done) {
+    var a;
+    try {
+      a = new w.Audio(item.url);
+    } catch (_e) {
+      return readAloud(item, done);
+    }
+    cc.audio = a;
+    a.onended = function () {
+      done(false);
+    };
+    a.onerror = function () {
+      done(false);
+    };
+    var p = a.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(function (err) {
+        done(Boolean(err && err.name === "NotAllowedError"));
+      });
+    }
+  }
+
+  function readAloud(item, done) {
+    var synth = w.speechSynthesis;
+    if (!synth || typeof w.SpeechSynthesisUtterance !== "function") return done(false);
+    var u = new w.SpeechSynthesisUtterance(item.text);
+    u.lang = item.lang;
     // Few browsers have an Igbo or Hausa voice; the default one reads it then.
     var voices = synth.getVoices ? synth.getVoices() : [];
     for (var i = 0; i < voices.length; i++) {
-      if (String(voices[i].lang).toLowerCase().indexOf(lang) === 0) {
+      if (String(voices[i].lang).toLowerCase().indexOf(item.lang) === 0) {
         u.voice = voices[i];
         break;
       }
     }
     u.rate = 1.05;
-    var gen = cc.gen;
-    var counted = true;
-    function done(e) {
-      if (!counted) return;
-      counted = false;
-      // A browser that wants a click first: the button says the voice is off,
-      // and pressing it is that click.
-      if (e && e.error === "not-allowed") {
-        cc.voice = false;
-        paintVoice();
-      }
-      if (gen === cc.gen) setSpeaking(cc.speaking - 1);
-    }
-    u.onend = done;
-    u.onerror = done;
-    setSpeaking(cc.speaking + 1);
+    u.onend = function () {
+      done(false);
+    };
+    u.onerror = function (e) {
+      done(Boolean(e && e.error === "not-allowed"));
+    };
     try {
       synth.speak(u);
     } catch (_e) {
-      done();
+      done(false);
     }
   }
 
