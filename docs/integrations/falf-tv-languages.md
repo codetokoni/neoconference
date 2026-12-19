@@ -1,9 +1,14 @@
-# falf.tv in five African languages
+# falf.tv in seven languages
 
 `public/falf-tv/languages.js` is a drop-in script for FALF TV's website
 (https://www.falf.tv, a PHP site we do not host or change). It adds a
-language menu with **Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic)
-and Yorùbá** beside English. It is served at
+language menu beside English with:
+
+- **Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic) and Yorùbá**, the five
+  most-spoken languages in Africa;
+- **Français and Português**, asked for by FALF.
+
+Once this is merged and deployed, it is served at
 `https://neolinguameet.com/falf-tv/languages.js`.
 
 ## What a visitor gets
@@ -15,8 +20,9 @@ and Yorùbá** beside English. It is served at
   progress, for example) is translated as it appears. English puts the page
   back exactly as it was.
 - **Listen in their language** (with `data-room`). A gold button opens the
-  NeoLinguaMeet player for that room on the chosen language, in a new tab:
-  - Arabic: the human interpreter's booth;
+  NeoLinguaMeet player for that room on the chosen language, in a new tab
+  (`https://neolinguameet.com/video/dashboard?room=fala2026&lang=fr`):
+  - Français, Português, Arabic: the human interpreters' booths;
   - Kiswahili, Hausa: live captions, read aloud by the browser.
 
   Amharic and Yorùbá get no Listen button: the translation service (DeepL)
@@ -24,28 +30,38 @@ and Yorùbá** beside English. It is served at
   floor. `falfTvLanguages.smoke.ts` fails if that changes, so the button can
   be switched on.
 - The choice is kept in the browser (localStorage `falftv:lang`); nothing is
-  sent anywhere. A link can choose it: `https://www.falf.tv/tv.php?lang=sw`.
+  sent anywhere. A link can choose it: `https://www.falf.tv/tv.php?lang=sw`
+  (codes `sw ar ha am yo fr pt`).
 
 Where it shows: in the live player's status bar on tv.php (next to "Live
 now"); on pages without one, as a small button at the bottom left.
 
 ## For FALF's webmaster
 
-Paste before `</body>` in tv.php (or in the shared footer, for every page):
+1. Open `tv.php` on falf.tv's hosting (cPanel › File Manager, or FTP).
+2. Just before the closing `</body>` tag, paste this one line:
 
-```html
-<script src="https://neolinguameet.com/falf-tv/languages.js" data-room="fala2026" defer></script>
-```
+   ```html
+   <script src="https://neolinguameet.com/falf-tv/languages.js" data-room="fala2026" defer></script>
+   ```
+
+   To have the menu on every page, paste it in the shared footer file instead.
+3. Save, then open https://www.falf.tv/tv.php. A **Language** menu appears
+   next to "Live now", above the player. Pick **Kiswahili**: the menu, the
+   sign-in box and the footer change language, and a gold **Sikiliza kwa
+   Kiswahili** button appears. Pick **English** to go back.
+
+To remove it, delete the line. Nothing else on the site changes.
 
 | Attribute | Meaning |
 |---|---|
-| `data-room` | NeoLinguaMeet room carrying the programme (e.g. `fala2026`). Leave it out when no programme is on NeoLinguaMeet: the page is still translated, with no Listen button. |
+| `data-room` | NeoLinguaMeet room carrying the programme (`fala2026` for FALA 2026). Leave it out when no programme is on NeoLinguaMeet: the page is still translated, with no Listen button. |
 | `data-target` | CSS selector to put the menu in. Default: `.live-status-bar, .vod-status-bar`, else floating. |
 | `data-base` | NeoLinguaMeet's address. Default `https://neolinguameet.com`. |
 
 The file may instead be copied to falf.tv's own server (for example
-`assets/js/languages.js`) and loaded from there; it needs nothing else.
-Other scripts can call `window.FalfTvLanguages.set("ha")`.
+`assets/js/languages.js`, loaded with `src="assets/js/languages.js"`); it
+needs nothing else. Other scripts can call `window.FalfTvLanguages.set("ha")`.
 
 ## The player link
 
@@ -55,11 +71,10 @@ language: its booth, else its captions (`channelIdForLang` in
 on the floor and moves to it once it is; picking another language yourself
 ends that. Unknown codes and `en` give the floor.
 
-## Why these five
+## Why these five African languages
 
 The most-spoken languages in Africa by total speakers (first and second
-language), leaving out English, French and Portuguese, which the site and the
-player already cover:
+language), leaving out English, French and Portuguese:
 
 | Language | Speakers (approx.) | Where |
 |---|---|---|
@@ -74,14 +89,13 @@ languages in Africa"; Wikipedia, "Languages of Africa"). Reports of
 Ethnologue's 2025 edition put **Nigerian Pidgin** (~120 M, mostly second
 language) at the top. It was left out because its speakers read English
 well. Adding it means an entry in `LANGS`, `CODES` and `UI`, and one more
-column in `ROWS`.
-Oromo is a close sixth.
+column in `ROWS`. Oromo is a close sixth.
 
 ## Changing the words
 
 Each phrase is one row of `ROWS` in `languages.js`: the English exactly as
-the page shows it, then Kiswahili, Arabic, Hausa, Amharic, Yorùbá. The
-translations were written on 19 Dec 2026 and have not yet been read by a
-native speaker of each language; corrections are one-line edits. A phrase
-the page adds later shows in English until a row is added for it.
-`npm run test:smoke -- falfTv` checks every row has all five.
+the page shows it, then Kiswahili, Arabic, Hausa, Amharic, Yorùbá, French,
+Portuguese. The translations were written on 19 Dec 2026 and have not yet
+been read by a native speaker of each language; corrections are one-line
+edits. A phrase the page adds later shows in English until a row is added
+for it. `npm run test:smoke -- falfTv` checks every row has all seven.

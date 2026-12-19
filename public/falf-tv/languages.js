@@ -3,19 +3,19 @@
  *
  * Adds Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic) and Yorùbá, the
  * five most-spoken languages in Africa (first and second language speakers),
- * beside English. Picking one translates the site's own words: menus,
- * buttons, the sign-in box, the player and the footer. Chat messages and
- * programme titles stay as they were written.
+ * and Français and Português, beside English. Picking one translates the
+ * site's own words: menus, buttons, the sign-in box, the player and the
+ * footer. Chat messages and programme titles stay as they were written.
  *
  * For a programme that NeoLinguaMeet also carries, a "Listen in …" button
- * opens the NeoLinguaMeet player on that language: the Arabic interpreter,
- * or live captions read aloud in Kiswahili or Hausa. Amharic and Yorùbá
- * have no live captions yet (the translation service has no Amharic or
- * Yorùbá), so for them only the page is translated.
+ * opens the NeoLinguaMeet player on that language: the French, Portuguese
+ * or Arabic interpreter, or live captions read aloud in Kiswahili or Hausa.
+ * Amharic and Yorùbá have no live captions yet (the translation service has
+ * no Amharic or Yorùbá), so for them only the page is translated.
  *
  * Paste before </body> on every page (or only on tv.php):
  *
- *   <script src="https://neolinguameet.com/falf-tv/languages.js" defer></script>
+ *   <script src="https://neolinguameet.com/falf-tv/languages.js" data-room="fala2026" defer></script>
  *
  * Optional attributes on the script tag:
  *   data-room    NeoLinguaMeet room carrying today's programme, e.g. "fala2026".
@@ -49,8 +49,10 @@
     { code: "ha", name: "Hausa", listen: true },
     { code: "am", name: "አማርኛ" },
     { code: "yo", name: "Yorùbá" },
+    { code: "fr", name: "Français", listen: true },
+    { code: "pt", name: "Português", listen: true },
   ];
-  var CODES = ["sw", "ar", "ha", "am", "yo"];
+  var CODES = ["sw", "ar", "ha", "am", "yo", "fr", "pt"];
 
   // The menu's own words.
   var UI = {
@@ -72,88 +74,98 @@
     },
     am: { language: "ቋንቋ", listen: "", listenNote: "" },
     yo: { language: "Èdè", listen: "", listenNote: "" },
+    fr: {
+      language: "Langue",
+      listen: "Écouter en français",
+      listenNote: "Interprète en direct sur NeoLinguaMeet (nouvel onglet)",
+    },
+    pt: {
+      language: "Idioma",
+      listen: "Ouvir em português",
+      listenNote: "Intérprete em direto no NeoLinguaMeet (novo separador)",
+    },
   };
 
-  // [English, Kiswahili, Arabic, Hausa, Amharic, Yorùbá]
+  // [English, Kiswahili, Arabic, Hausa, Amharic, Yorùbá, Français, Português]
   var ROWS = [
     // Header, menu and top bar
-    ["Skip to content", "Ruka hadi maudhui", "انتقل إلى المحتوى", "Tsallaka zuwa abun ciki", "ወደ ይዘቱ ይዝለሉ", "Fo sí àkóónú"],
-    ["On air now. Watch live", "Tuko hewani sasa. Tazama mubashara", "على الهواء الآن. شاهد البث المباشر", "Muna kan iska yanzu. Kalli kai tsaye", "አሁን በአየር ላይ ነው። በቀጥታ ይመልከቱ", "A wà lórí afẹ́fẹ́ báyìí. Wò ó láàyè"],
-    ["Follow us", "Tufuate", "تابعونا", "Ku biyo mu", "ይከተሉን", "Tẹ̀lé wa"],
-    ["Menu", "Menyu", "القائمة", "Menu", "ምናሌ", "Àkójọ"],
-    ["Home", "Nyumbani", "الرئيسية", "Gida", "መነሻ", "Ilé"],
-    ["Live TV", "TV Mubashara", "البث المباشر", "Talabijin Kai Tsaye", "ቀጥታ ቲቪ", "Tẹlifíṣọ̀n Láàyè"],
-    ["TV Schedule", "Ratiba ya TV", "جدول البرامج", "Jadawalin Shirye-shirye", "የቲቪ መርሐ ግብር", "Ètò Tẹlifíṣọ̀n"],
-    ["Categories", "Makundi", "الفئات", "Rukunoni", "ምድቦች", "Àwọn Ẹ̀ka"],
-    ["About", "Kuhusu", "من نحن", "Game da mu", "ስለ እኛ", "Nípa wa"],
-    ["Contact", "Wasiliana", "اتصل بنا", "Tuntuɓe mu", "ያግኙን", "Kàn sí wa"],
-    ["(opens in a new tab)", "(inafunguka kwenye kichupo kipya)", "(يفتح في علامة تبويب جديدة)", "(yana buɗewa a sabon shafi)", "(በአዲስ ትር ይከፈታል)", "(ó ń ṣí ní táàbù tuntun)"],
-    ["Sign in", "Ingia", "تسجيل الدخول", "Shiga", "ይግቡ", "Wọlé"],
-    ["Watch Live", "Tazama Mubashara", "شاهد مباشرة", "Kalli Kai Tsaye", "በቀጥታ ይመልከቱ", "Wò ó Láàyè"],
-    ["Watch FALF TV live", "Tazama FALF TV mubashara", "شاهد FALF TV مباشرة", "Kalli FALF TV kai tsaye", "FALF TVን በቀጥታ ይመልከቱ", "Wo FALF TV láàyè"],
-    ["Open menu", "Fungua menyu", "افتح القائمة", "Buɗe menu", "ምናሌውን ክፈት", "Ṣí àkójọ"],
-    ["Close", "Funga", "إغلاق", "Rufe", "ዝጋ", "Padé"],
-    ["Back to top", "Rudi juu", "العودة إلى الأعلى", "Koma sama", "ወደ ላይ ተመለስ", "Padà sí òkè"],
+    ["Skip to content", "Ruka hadi maudhui", "انتقل إلى المحتوى", "Tsallaka zuwa abun ciki", "ወደ ይዘቱ ይዝለሉ", "Fo sí àkóónú", "Aller au contenu", "Saltar para o conteúdo"],
+    ["On air now. Watch live", "Tuko hewani sasa. Tazama mubashara", "على الهواء الآن. شاهد البث المباشر", "Muna kan iska yanzu. Kalli kai tsaye", "አሁን በአየር ላይ ነው። በቀጥታ ይመልከቱ", "A wà lórí afẹ́fẹ́ báyìí. Wò ó láàyè", "En direct maintenant. Regarder en direct", "Em direto agora. Veja em direto"],
+    ["Follow us", "Tufuate", "تابعونا", "Ku biyo mu", "ይከተሉን", "Tẹ̀lé wa", "Suivez-nous", "Siga-nos"],
+    ["Menu", "Menyu", "القائمة", "Menu", "ምናሌ", "Àkójọ", "Menu", "Menu"],
+    ["Home", "Nyumbani", "الرئيسية", "Gida", "መነሻ", "Ilé", "Accueil", "Início"],
+    ["Live TV", "TV Mubashara", "البث المباشر", "Talabijin Kai Tsaye", "ቀጥታ ቲቪ", "Tẹlifíṣọ̀n Láàyè", "TV en direct", "TV em direto"],
+    ["TV Schedule", "Ratiba ya TV", "جدول البرامج", "Jadawalin Shirye-shirye", "የቲቪ መርሐ ግብር", "Ètò Tẹlifíṣọ̀n", "Programme TV", "Programação"],
+    ["Categories", "Makundi", "الفئات", "Rukunoni", "ምድቦች", "Àwọn Ẹ̀ka", "Catégories", "Categorias"],
+    ["About", "Kuhusu", "من نحن", "Game da mu", "ስለ እኛ", "Nípa wa", "À propos", "Sobre nós"],
+    ["Contact", "Wasiliana", "اتصل بنا", "Tuntuɓe mu", "ያግኙን", "Kàn sí wa", "Contact", "Contacto"],
+    ["(opens in a new tab)", "(inafunguka kwenye kichupo kipya)", "(يفتح في علامة تبويب جديدة)", "(yana buɗewa a sabon shafi)", "(በአዲስ ትር ይከፈታል)", "(ó ń ṣí ní táàbù tuntun)", "(s'ouvre dans un nouvel onglet)", "(abre num novo separador)"],
+    ["Sign in", "Ingia", "تسجيل الدخول", "Shiga", "ይግቡ", "Wọlé", "Se connecter", "Entrar"],
+    ["Watch Live", "Tazama Mubashara", "شاهد مباشرة", "Kalli Kai Tsaye", "በቀጥታ ይመልከቱ", "Wò ó Láàyè", "Regarder en direct", "Ver em direto"],
+    ["Watch FALF TV live", "Tazama FALF TV mubashara", "شاهد FALF TV مباشرة", "Kalli FALF TV kai tsaye", "FALF TVን በቀጥታ ይመልከቱ", "Wo FALF TV láàyè", "Regarder FALF TV en direct", "Ver a FALF TV em direto"],
+    ["Open menu", "Fungua menyu", "افتح القائمة", "Buɗe menu", "ምናሌውን ክፈት", "Ṣí àkójọ", "Ouvrir le menu", "Abrir o menu"],
+    ["Close", "Funga", "إغلاق", "Rufe", "ዝጋ", "Padé", "Fermer", "Fechar"],
+    ["Back to top", "Rudi juu", "العودة إلى الأعلى", "Koma sama", "ወደ ላይ ተመለስ", "Padà sí òkè", "Retour en haut", "Voltar ao topo"],
 
     // Sign-in box
-    ["Welcome to FALF TV", "Karibu FALF TV", "مرحبًا بك في FALF TV", "Barka da zuwa FALF TV", "ወደ FALF TV እንኳን በደህና መጡ", "Ẹ kú àbọ̀ sí FALF TV"],
-    ["Sign in to watch live, join the chat and comment.", "Ingia ili utazame mubashara, ujiunge na gumzo na utoe maoni.", "سجّل الدخول لمشاهدة البث المباشر والانضمام إلى الدردشة والتعليق.", "Shiga don kallon kai tsaye, shiga hira da yin sharhi.", "በቀጥታ ለመመልከት፣ ውይይቱን ለመቀላቀል እና አስተያየት ለመስጠት ይግቡ።", "Wọlé láti wò ó láàyè, darapọ̀ mọ́ ìjíròrò kí o sì sọ èrò rẹ."],
-    ["Continue with KingsChat", "Endelea na KingsChat", "المتابعة باستخدام KingsChat", "Ci gaba da KingsChat", "በKingsChat ይቀጥሉ", "Tẹ̀síwájú pẹ̀lú KingsChat"],
-    ["or sign in with email", "au ingia kwa barua pepe", "أو سجّل الدخول بالبريد الإلكتروني", "ko shiga da imel", "ወይም በኢሜይል ይግቡ", "tàbí wọlé pẹ̀lú í-meèlì"],
-    ["Full name", "Jina kamili", "الاسم الكامل", "Cikakken suna", "ሙሉ ስም", "Orúkọ kíkún"],
-    ["Enter your full name", "Andika jina lako kamili", "أدخل اسمك الكامل", "Rubuta cikakken sunanka", "ሙሉ ስምዎን ያስገቡ", "Kọ orúkọ rẹ kíkún"],
-    ["Email address", "Anwani ya barua pepe", "البريد الإلكتروني", "Adireshin imel", "የኢሜይል አድራሻ", "Àdírẹ́sì í-meèlì"],
-    ["We will email you a one-time code. No password needed.", "Tutakutumia msimbo wa mara moja kwa barua pepe. Hakuna nenosiri linalohitajika.", "سنرسل إليك رمزًا لمرة واحدة عبر البريد الإلكتروني. لا حاجة إلى كلمة مرور.", "Za mu aiko maka da lambar shiga ta lokaci ɗaya ta imel. Ba a buƙatar kalmar sirri.", "የአንድ ጊዜ ኮድ በኢሜይል እንልክልዎታለን። የይለፍ ቃል አያስፈልግም።", "A ó fi kóòdù ìgbà-kan ránṣẹ́ sí í-meèlì rẹ. O kò nílò ọ̀rọ̀ aṣínà."],
-    ["Opening KingsChat...", "Inafungua KingsChat...", "جارٍ فتح KingsChat...", "Ana buɗe KingsChat...", "KingsChat በመክፈት ላይ...", "Ó ń ṣí KingsChat..."],
-    ["Connecting to KingsChat...", "Inaunganisha na KingsChat...", "جارٍ الاتصال بـ KingsChat...", "Ana haɗawa da KingsChat...", "ከKingsChat ጋር በመገናኘት ላይ...", "Ó ń so pọ̀ mọ́ KingsChat..."],
-    ["Popups are blocked. Please allow popups and try again.", "Madirisha ibukizi yamezuiwa. Tafadhali yaruhusu kisha ujaribu tena.", "النوافذ المنبثقة محظورة. يُرجى السماح بها والمحاولة مرة أخرى.", "An toshe tagogin da ke fitowa. Da fatan za a ba su izini a sake gwadawa.", "ብቅ-ባይ መስኮቶች ታግደዋል። እባክዎ ይፍቀዱ እና እንደገና ይሞክሩ።", "A ti dí àwọn fèrèsé agbéjáde. Jọ̀wọ́ gbà wọ́n láàyè kí o sì tún gbìyànjú."],
-    ["KingsChat window closed. You can try again.", "Dirisha la KingsChat limefungwa. Unaweza kujaribu tena.", "أُغلقت نافذة KingsChat. يمكنك المحاولة مرة أخرى.", "An rufe tagar KingsChat. Za ka iya sake gwadawa.", "የKingsChat መስኮት ተዘግቷል። እንደገና መሞከር ይችላሉ።", "Fèrèsé KingsChat ti padé. O lè tún gbìyànjú."],
-    ["KingsChat login failed. Please try again.", "Kuingia kwa KingsChat kumeshindikana. Tafadhali jaribu tena.", "فشل تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Shiga ta KingsChat bai yi nasara ba. Da fatan a sake gwadawa.", "በKingsChat መግባት አልተሳካም። እባክዎ እንደገና ይሞክሩ።", "Wíwọlé pẹ̀lú KingsChat kò yọrí sí rere. Jọ̀wọ́ tún gbìyànjú."],
-    ["Verifying...", "Inathibitisha...", "جارٍ التحقق...", "Ana tantancewa...", "በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò..."],
-    ["Verifying your KingsChat account...", "Inathibitisha akaunti yako ya KingsChat...", "جارٍ التحقق من حسابك على KingsChat...", "Ana tantance asusunka na KingsChat...", "የKingsChat መለያዎን በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò àkáǹtì KingsChat rẹ..."],
-    ["Signed in", "Umeingia", "تم تسجيل الدخول", "An shiga", "ገብተዋል", "O ti wọlé"],
-    ["KingsChat connected. Redirecting...", "KingsChat imeunganishwa. Inakuelekeza...", "تم ربط KingsChat. جارٍ التحويل...", "An haɗa KingsChat. Ana tura ka...", "KingsChat ተገናኝቷል። በማዘዋወር ላይ...", "KingsChat ti so pọ̀. Ó ń darí rẹ..."],
-    ["KingsChat login could not be completed.", "Kuingia kwa KingsChat hakukukamilika.", "تعذّر إكمال تسجيل الدخول عبر KingsChat.", "Ba a iya kammala shiga ta KingsChat ba.", "በKingsChat መግባቱ ሊጠናቀቅ አልቻለም።", "Wíwọlé pẹ̀lú KingsChat kò parí."],
-    ["Could not verify KingsChat login. Please try again.", "Imeshindwa kuthibitisha kuingia kwa KingsChat. Tafadhali jaribu tena.", "تعذّر التحقق من تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Ba a iya tantance shigar KingsChat ba. Da fatan a sake gwadawa.", "የKingsChat መግቢያን ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።", "A kò lè ṣàyẹ̀wò wíwọlé KingsChat. Jọ̀wọ́ tún gbìyànjú."],
+    ["Welcome to FALF TV", "Karibu FALF TV", "مرحبًا بك في FALF TV", "Barka da zuwa FALF TV", "ወደ FALF TV እንኳን በደህና መጡ", "Ẹ kú àbọ̀ sí FALF TV", "Bienvenue sur FALF TV", "Bem-vindo à FALF TV"],
+    ["Sign in to watch live, join the chat and comment.", "Ingia ili utazame mubashara, ujiunge na gumzo na utoe maoni.", "سجّل الدخول لمشاهدة البث المباشر والانضمام إلى الدردشة والتعليق.", "Shiga don kallon kai tsaye, shiga hira da yin sharhi.", "በቀጥታ ለመመልከት፣ ውይይቱን ለመቀላቀል እና አስተያየት ለመስጠት ይግቡ።", "Wọlé láti wò ó láàyè, darapọ̀ mọ́ ìjíròrò kí o sì sọ èrò rẹ.", "Connectez-vous pour regarder en direct, rejoindre le chat et commenter.", "Entre para ver em direto, participar no chat e comentar."],
+    ["Continue with KingsChat", "Endelea na KingsChat", "المتابعة باستخدام KingsChat", "Ci gaba da KingsChat", "በKingsChat ይቀጥሉ", "Tẹ̀síwájú pẹ̀lú KingsChat", "Continuer avec KingsChat", "Continuar com o KingsChat"],
+    ["or sign in with email", "au ingia kwa barua pepe", "أو سجّل الدخول بالبريد الإلكتروني", "ko shiga da imel", "ወይም በኢሜይል ይግቡ", "tàbí wọlé pẹ̀lú í-meèlì", "ou connectez-vous par e-mail", "ou entre com o e-mail"],
+    ["Full name", "Jina kamili", "الاسم الكامل", "Cikakken suna", "ሙሉ ስም", "Orúkọ kíkún", "Nom complet", "Nome completo"],
+    ["Enter your full name", "Andika jina lako kamili", "أدخل اسمك الكامل", "Rubuta cikakken sunanka", "ሙሉ ስምዎን ያስገቡ", "Kọ orúkọ rẹ kíkún", "Saisissez votre nom complet", "Escreva o seu nome completo"],
+    ["Email address", "Anwani ya barua pepe", "البريد الإلكتروني", "Adireshin imel", "የኢሜይል አድራሻ", "Àdírẹ́sì í-meèlì", "Adresse e-mail", "Endereço de e-mail"],
+    ["We will email you a one-time code. No password needed.", "Tutakutumia msimbo wa mara moja kwa barua pepe. Hakuna nenosiri linalohitajika.", "سنرسل إليك رمزًا لمرة واحدة عبر البريد الإلكتروني. لا حاجة إلى كلمة مرور.", "Za mu aiko maka da lambar shiga ta lokaci ɗaya ta imel. Ba a buƙatar kalmar sirri.", "የአንድ ጊዜ ኮድ በኢሜይል እንልክልዎታለን። የይለፍ ቃል አያስፈልግም።", "A ó fi kóòdù ìgbà-kan ránṣẹ́ sí í-meèlì rẹ. O kò nílò ọ̀rọ̀ aṣínà.", "Nous vous enverrons un code à usage unique par e-mail. Aucun mot de passe n'est nécessaire.", "Enviaremos um código de utilização única para o seu e-mail. Não precisa de palavra-passe."],
+    ["Opening KingsChat...", "Inafungua KingsChat...", "جارٍ فتح KingsChat...", "Ana buɗe KingsChat...", "KingsChat በመክፈት ላይ...", "Ó ń ṣí KingsChat...", "Ouverture de KingsChat...", "A abrir o KingsChat..."],
+    ["Connecting to KingsChat...", "Inaunganisha na KingsChat...", "جارٍ الاتصال بـ KingsChat...", "Ana haɗawa da KingsChat...", "ከKingsChat ጋር በመገናኘት ላይ...", "Ó ń so pọ̀ mọ́ KingsChat...", "Connexion à KingsChat...", "A ligar ao KingsChat..."],
+    ["Popups are blocked. Please allow popups and try again.", "Madirisha ibukizi yamezuiwa. Tafadhali yaruhusu kisha ujaribu tena.", "النوافذ المنبثقة محظورة. يُرجى السماح بها والمحاولة مرة أخرى.", "An toshe tagogin da ke fitowa. Da fatan za a ba su izini a sake gwadawa.", "ብቅ-ባይ መስኮቶች ታግደዋል። እባክዎ ይፍቀዱ እና እንደገና ይሞክሩ።", "A ti dí àwọn fèrèsé agbéjáde. Jọ̀wọ́ gbà wọ́n láàyè kí o sì tún gbìyànjú.", "Les fenêtres pop-up sont bloquées. Autorisez-les et réessayez.", "As janelas pop-up estão bloqueadas. Permita-as e tente novamente."],
+    ["KingsChat window closed. You can try again.", "Dirisha la KingsChat limefungwa. Unaweza kujaribu tena.", "أُغلقت نافذة KingsChat. يمكنك المحاولة مرة أخرى.", "An rufe tagar KingsChat. Za ka iya sake gwadawa.", "የKingsChat መስኮት ተዘግቷል። እንደገና መሞከር ይችላሉ።", "Fèrèsé KingsChat ti padé. O lè tún gbìyànjú.", "La fenêtre KingsChat a été fermée. Vous pouvez réessayer.", "A janela do KingsChat foi fechada. Pode tentar novamente."],
+    ["KingsChat login failed. Please try again.", "Kuingia kwa KingsChat kumeshindikana. Tafadhali jaribu tena.", "فشل تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Shiga ta KingsChat bai yi nasara ba. Da fatan a sake gwadawa.", "በKingsChat መግባት አልተሳካም። እባክዎ እንደገና ይሞክሩ።", "Wíwọlé pẹ̀lú KingsChat kò yọrí sí rere. Jọ̀wọ́ tún gbìyànjú.", "La connexion KingsChat a échoué. Veuillez réessayer.", "O início de sessão com o KingsChat falhou. Tente novamente."],
+    ["Verifying...", "Inathibitisha...", "جارٍ التحقق...", "Ana tantancewa...", "በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò...", "Vérification...", "A verificar..."],
+    ["Verifying your KingsChat account...", "Inathibitisha akaunti yako ya KingsChat...", "جارٍ التحقق من حسابك على KingsChat...", "Ana tantance asusunka na KingsChat...", "የKingsChat መለያዎን በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò àkáǹtì KingsChat rẹ...", "Vérification de votre compte KingsChat...", "A verificar a sua conta KingsChat..."],
+    ["Signed in", "Umeingia", "تم تسجيل الدخول", "An shiga", "ገብተዋል", "O ti wọlé", "Connecté", "Sessão iniciada"],
+    ["KingsChat connected. Redirecting...", "KingsChat imeunganishwa. Inakuelekeza...", "تم ربط KingsChat. جارٍ التحويل...", "An haɗa KingsChat. Ana tura ka...", "KingsChat ተገናኝቷል። በማዘዋወር ላይ...", "KingsChat ti so pọ̀. Ó ń darí rẹ...", "KingsChat connecté. Redirection...", "KingsChat ligado. A redirecionar..."],
+    ["KingsChat login could not be completed.", "Kuingia kwa KingsChat hakukukamilika.", "تعذّر إكمال تسجيل الدخول عبر KingsChat.", "Ba a iya kammala shiga ta KingsChat ba.", "በKingsChat መግባቱ ሊጠናቀቅ አልቻለም።", "Wíwọlé pẹ̀lú KingsChat kò parí.", "La connexion KingsChat n'a pas pu aboutir.", "Não foi possível concluir o início de sessão com o KingsChat."],
+    ["Could not verify KingsChat login. Please try again.", "Imeshindwa kuthibitisha kuingia kwa KingsChat. Tafadhali jaribu tena.", "تعذّر التحقق من تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Ba a iya tantance shigar KingsChat ba. Da fatan a sake gwadawa.", "የKingsChat መግቢያን ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።", "A kò lè ṣàyẹ̀wò wíwọlé KingsChat. Jọ̀wọ́ tún gbìyànjú.", "Impossible de vérifier la connexion KingsChat. Veuillez réessayer.", "Não foi possível verificar o início de sessão com o KingsChat. Tente novamente."],
 
     // Live player and chat
-    ["Live now", "Mubashara sasa", "مباشر الآن", "Kai tsaye yanzu", "አሁን በቀጥታ", "Láàyè báyìí"],
-    ["STREAMING NOW", "INARUSHWA SASA", "يُبث الآن", "ANA WATSAWA YANZU", "አሁን በመተላለፍ ላይ", "Ó Ń LỌ LỌ́WỌ́ BÁYÌÍ"],
-    ["Sign in to watch live", "Ingia ili utazame mubashara", "سجّل الدخول لمشاهدة البث المباشر", "Shiga don kallon kai tsaye", "በቀጥታ ለመመልከት ይግቡ", "Wọlé láti wò ó láàyè"],
-    ["It is free. Sign in with KingsChat or your email to watch and join the chat.", "Ni bure. Ingia kwa KingsChat au barua pepe yako ili utazame na ujiunge na gumzo.", "إنه مجاني. سجّل الدخول عبر KingsChat أو بريدك الإلكتروني للمشاهدة والانضمام إلى الدردشة.", "Kyauta ne. Shiga da KingsChat ko imel ɗinka don kallo da shiga hira.", "ነጻ ነው። ለመመልከት እና ውይይቱን ለመቀላቀል በKingsChat ወይም በኢሜይልዎ ይግቡ።", "Ọ̀fẹ́ ni. Wọlé pẹ̀lú KingsChat tàbí í-meèlì rẹ láti wò ó kí o sì darapọ̀ mọ́ ìjíròrò."],
-    ["Sign in to watch", "Ingia ili utazame", "سجّل الدخول للمشاهدة", "Shiga don kallo", "ለመመልከት ይግቡ", "Wọlé láti wò ó"],
-    ["Live Chat", "Gumzo Mubashara", "الدردشة المباشرة", "Hira Kai Tsaye", "ቀጥታ ውይይት", "Ìjíròrò Láàyè"],
-    ["online", "mtandaoni", "متصل", "a kan layi", "በመስመር ላይ", "lórí ayélujára"],
-    ["Sign in to join the chat", "Ingia ili ujiunge na gumzo", "سجّل الدخول للانضمام إلى الدردشة", "Shiga don shiga hira", "ውይይቱን ለመቀላቀል ይግቡ", "Wọlé láti darapọ̀ mọ́ ìjíròrò"],
-    ["Sign in to chat...", "Ingia ili kuzungumza...", "سجّل الدخول للدردشة...", "Shiga don yin hira...", "ለመወያየት ይግቡ...", "Wọlé láti bá wa sọ̀rọ̀..."],
-    ["Send", "Tuma", "إرسال", "Aika", "ላክ", "Fi ránṣẹ́"],
+    ["Live now", "Mubashara sasa", "مباشر الآن", "Kai tsaye yanzu", "አሁን በቀጥታ", "Láàyè báyìí", "En direct", "Em direto"],
+    ["STREAMING NOW", "INARUSHWA SASA", "يُبث الآن", "ANA WATSAWA YANZU", "አሁን በመተላለፍ ላይ", "Ó Ń LỌ LỌ́WỌ́ BÁYÌÍ", "EN DIFFUSION", "EM TRANSMISSÃO"],
+    ["Sign in to watch live", "Ingia ili utazame mubashara", "سجّل الدخول لمشاهدة البث المباشر", "Shiga don kallon kai tsaye", "በቀጥታ ለመመልከት ይግቡ", "Wọlé láti wò ó láàyè", "Connectez-vous pour regarder en direct", "Entre para ver em direto"],
+    ["It is free. Sign in with KingsChat or your email to watch and join the chat.", "Ni bure. Ingia kwa KingsChat au barua pepe yako ili utazame na ujiunge na gumzo.", "إنه مجاني. سجّل الدخول عبر KingsChat أو بريدك الإلكتروني للمشاهدة والانضمام إلى الدردشة.", "Kyauta ne. Shiga da KingsChat ko imel ɗinka don kallo da shiga hira.", "ነጻ ነው። ለመመልከት እና ውይይቱን ለመቀላቀል በKingsChat ወይም በኢሜይልዎ ይግቡ።", "Ọ̀fẹ́ ni. Wọlé pẹ̀lú KingsChat tàbí í-meèlì rẹ láti wò ó kí o sì darapọ̀ mọ́ ìjíròrò.", "C'est gratuit. Connectez-vous avec KingsChat ou votre e-mail pour regarder et rejoindre le chat.", "É grátis. Entre com o KingsChat ou o seu e-mail para ver e participar no chat."],
+    ["Sign in to watch", "Ingia ili utazame", "سجّل الدخول للمشاهدة", "Shiga don kallo", "ለመመልከት ይግቡ", "Wọlé láti wò ó", "Se connecter pour regarder", "Entrar para ver"],
+    ["Live Chat", "Gumzo Mubashara", "الدردشة المباشرة", "Hira Kai Tsaye", "ቀጥታ ውይይት", "Ìjíròrò Láàyè", "Chat en direct", "Chat em direto"],
+    ["online", "mtandaoni", "متصل", "a kan layi", "በመስመር ላይ", "lórí ayélujára", "en ligne", "online"],
+    ["Sign in to join the chat", "Ingia ili ujiunge na gumzo", "سجّل الدخول للانضمام إلى الدردشة", "Shiga don shiga hira", "ውይይቱን ለመቀላቀል ይግቡ", "Wọlé láti darapọ̀ mọ́ ìjíròrò", "Connectez-vous pour rejoindre le chat", "Entre para participar no chat"],
+    ["Sign in to chat...", "Ingia ili kuzungumza...", "سجّل الدخول للدردشة...", "Shiga don yin hira...", "ለመወያየት ይግቡ...", "Wọlé láti bá wa sọ̀rọ̀...", "Connectez-vous pour discuter...", "Entre para conversar..."],
+    ["Send", "Tuma", "إرسال", "Aika", "ላክ", "Fi ránṣẹ́", "Envoyer", "Enviar"],
 
     // Share box
-    ["Connect Others", "Unganisha Wengine", "اربط الآخرين", "Haɗa Wasu", "ሌሎችን ያገናኙ", "So Àwọn Míràn Pọ̀"],
-    ["Share FALF TV with your family and friends.", "Shiriki FALF TV na familia na marafiki zako.", "شارك FALF TV مع عائلتك وأصدقائك.", "Raba FALF TV da iyalanka da abokanka.", "FALF TVን ከቤተሰብዎ እና ከጓደኞችዎ ጋር ያጋሩ።", "Pín FALF TV pẹ̀lú ẹbí àti àwọn ọ̀rẹ́ rẹ."],
-    ["Copy Link", "Nakili Kiungo", "نسخ الرابط", "Kwafi Hanyar", "ሊንኩን ቅዳ", "Ṣẹ̀dà Ìjápọ̀"],
-    ["Copied!", "Imenakiliwa!", "تم النسخ!", "An kwafa!", "ተቀድቷል!", "A ti ṣẹ̀dà rẹ̀!"],
+    ["Connect Others", "Unganisha Wengine", "اربط الآخرين", "Haɗa Wasu", "ሌሎችን ያገናኙ", "So Àwọn Míràn Pọ̀", "Invitez d'autres personnes", "Convide outras pessoas"],
+    ["Share FALF TV with your family and friends.", "Shiriki FALF TV na familia na marafiki zako.", "شارك FALF TV مع عائلتك وأصدقائك.", "Raba FALF TV da iyalanka da abokanka.", "FALF TVን ከቤተሰብዎ እና ከጓደኞችዎ ጋር ያጋሩ።", "Pín FALF TV pẹ̀lú ẹbí àti àwọn ọ̀rẹ́ rẹ.", "Partagez FALF TV avec votre famille et vos amis.", "Partilhe a FALF TV com a sua família e os seus amigos."],
+    ["Copy Link", "Nakili Kiungo", "نسخ الرابط", "Kwafi Hanyar", "ሊንኩን ቅዳ", "Ṣẹ̀dà Ìjápọ̀", "Copier le lien", "Copiar ligação"],
+    ["Copied!", "Imenakiliwa!", "تم النسخ!", "An kwafa!", "ተቀድቷል!", "A ti ṣẹ̀dà rẹ̀!", "Copié !", "Copiado!"],
 
     // Partner band and footer
-    ["Partner with us", "Shirikiana nasi", "كن شريكًا معنا", "Yi haɗin gwiwa da mu", "ከእኛ ጋር ይተባበሩ", "Bá wa ṣe àjọṣepọ̀"],
-    ["Help us raise Africa's next generation of leaders", "Tusaidie kulea kizazi kijacho cha viongozi wa Afrika", "ساعدنا في إعداد الجيل القادم من قادة أفريقيا", "Taimaka mana mu raya sabon ƙarni na shugabannin Afirka", "የአፍሪካን ቀጣይ ትውልድ መሪዎች እንድናፈራ ይርዱን", "Ràn wá lọ́wọ́ láti tọ́ ìran aṣáájú tí ń bọ̀ ní Áfíríkà"],
-    ["Give Now", "Toa Sasa", "تبرّع الآن", "Ba da Gudummawa Yanzu", "አሁን ይለግሱ", "Ṣètọrẹ Báyìí"],
-    ["Watch FALF TV", "Tazama FALF TV", "شاهد FALF TV", "Kalli FALF TV", "FALF TV ይመልከቱ", "Wo FALF TV"],
+    ["Partner with us", "Shirikiana nasi", "كن شريكًا معنا", "Yi haɗin gwiwa da mu", "ከእኛ ጋር ይተባበሩ", "Bá wa ṣe àjọṣepọ̀", "Devenez partenaire", "Seja nosso parceiro"],
+    ["Help us raise Africa's next generation of leaders", "Tusaidie kulea kizazi kijacho cha viongozi wa Afrika", "ساعدنا في إعداد الجيل القادم من قادة أفريقيا", "Taimaka mana mu raya sabon ƙarni na shugabannin Afirka", "የአፍሪካን ቀጣይ ትውልድ መሪዎች እንድናፈራ ይርዱን", "Ràn wá lọ́wọ́ láti tọ́ ìran aṣáájú tí ń bọ̀ ní Áfíríkà", "Aidez-nous à former la prochaine génération de leaders africains", "Ajude-nos a formar a próxima geração de líderes de África"],
+    ["Give Now", "Toa Sasa", "تبرّع الآن", "Ba da Gudummawa Yanzu", "አሁን ይለግሱ", "Ṣètọrẹ Báyìí", "Faire un don", "Doar agora"],
+    ["Watch FALF TV", "Tazama FALF TV", "شاهد FALF TV", "Kalli FALF TV", "FALF TV ይመልከቱ", "Wo FALF TV", "Regarder FALF TV", "Ver a FALF TV"],
     ["The broadcast home of the Future Africa Leaders Foundation. Live programmes, documentaries and the stories of godly young leaders transforming their communities, nations and the African continent.",
       "Nyumbani kwa matangazo ya Future Africa Leaders Foundation. Vipindi mubashara, makala na hadithi za viongozi vijana wacha Mungu wanaobadilisha jamii zao, mataifa yao na bara la Afrika.",
       "البيت الإعلامي لمؤسسة Future Africa Leaders Foundation. برامج مباشرة وأفلام وثائقية وقصص قادة شباب أتقياء يغيّرون مجتمعاتهم وأوطانهم والقارة الأفريقية.",
       "Gidan watsa shirye-shirye na Future Africa Leaders Foundation. Shirye-shirye kai tsaye, shirye-shiryen gaskiya da labaran matasa shugabanni masu tsoron Allah da ke canza al'ummominsu, ƙasashensu da nahiyar Afirka.",
       "የFuture Africa Leaders Foundation የስርጭት ቤት። ቀጥታ ፕሮግራሞች፣ ዘጋቢ ፊልሞች እና ማህበረሰቦቻቸውን፣ አገሮቻቸውን እና የአፍሪካን አህጉር የሚለውጡ እግዚአብሔርን የሚፈሩ ወጣት መሪዎች ታሪኮች።",
-      "Ilé ìgbóhùnsáfẹ́fẹ́ ti Future Africa Leaders Foundation. Àwọn ètò láàyè, àwọn fíìmù àkọsílẹ̀ àti ìtàn àwọn ọ̀dọ́ aṣáájú olùbẹ̀rù Ọlọ́run tí ń yí àwùjọ wọn, orílẹ̀-èdè wọn àti ilẹ̀ Áfíríkà padà."],
-    ["Watch", "Tazama", "شاهد", "Kallo", "ይመልከቱ", "Wò ó"],
-    ["About FALF TV", "Kuhusu FALF TV", "عن FALF TV", "Game da FALF TV", "ስለ FALF TV", "Nípa FALF TV"],
-    ["Popular Categories", "Makundi Maarufu", "الفئات الشائعة", "Shahararrun Rukunoni", "ታዋቂ ምድቦች", "Àwọn Ẹ̀ka Olókìkí"],
-    ["Get In Touch", "Wasiliana Nasi", "تواصل معنا", "Tuntuɓe Mu", "ያግኙን", "Kàn sí Wa"],
-    ["Address", "Anwani", "العنوان", "Adireshi", "አድራሻ", "Àdírẹ́sì"],
-    ["Email", "Barua pepe", "البريد الإلكتروني", "Imel", "ኢሜይል", "Í-meèlì"],
-    ["Phone", "Simu", "الهاتف", "Waya", "ስልክ", "Fóònù"],
-    ["Main website", "Tovuti kuu", "الموقع الرئيسي", "Babban shafin yanar gizo", "ዋና ድረ-ገጽ", "Ojú-òpó wẹ́ẹ̀bù àkọ́kọ́"],
-    ["Lagos, Nigeria. Broadcasting to young leaders across Africa.", "Lagos, Nigeria. Tunarusha matangazo kwa viongozi vijana kote Afrika.", "لاغوس، نيجيريا. نبث للقادة الشباب في جميع أنحاء أفريقيا.", "Lagos, Najeriya. Muna watsa shirye-shirye ga matasa shugabanni a duk faɗin Afirka.", "ሌጎስ፣ ናይጄሪያ። በመላው አፍሪካ ላሉ ወጣት መሪዎች እናሰራጫለን።", "Èkó, Nàìjíríà. A ń gbé ètò jáde fún àwọn ọ̀dọ́ aṣáájú káàkiri Áfíríkà."],
+      "Ilé ìgbóhùnsáfẹ́fẹ́ ti Future Africa Leaders Foundation. Àwọn ètò láàyè, àwọn fíìmù àkọsílẹ̀ àti ìtàn àwọn ọ̀dọ́ aṣáájú olùbẹ̀rù Ọlọ́run tí ń yí àwùjọ wọn, orílẹ̀-èdè wọn àti ilẹ̀ Áfíríkà padà.", "La maison de diffusion de la Future Africa Leaders Foundation. Des programmes en direct, des documentaires et les histoires de jeunes leaders pieux qui transforment leurs communautés, leurs nations et le continent africain.", "A casa de transmissão da Future Africa Leaders Foundation. Programas em direto, documentários e as histórias de jovens líderes tementes a Deus que transformam as suas comunidades, nações e o continente africano."],
+    ["Watch", "Tazama", "شاهد", "Kallo", "ይመልከቱ", "Wò ó", "Regarder", "Ver"],
+    ["About FALF TV", "Kuhusu FALF TV", "عن FALF TV", "Game da FALF TV", "ስለ FALF TV", "Nípa FALF TV", "À propos de FALF TV", "Sobre a FALF TV"],
+    ["Popular Categories", "Makundi Maarufu", "الفئات الشائعة", "Shahararrun Rukunoni", "ታዋቂ ምድቦች", "Àwọn Ẹ̀ka Olókìkí", "Catégories populaires", "Categorias populares"],
+    ["Get In Touch", "Wasiliana Nasi", "تواصل معنا", "Tuntuɓe Mu", "ያግኙን", "Kàn sí Wa", "Nous contacter", "Contacte-nos"],
+    ["Address", "Anwani", "العنوان", "Adireshi", "አድራሻ", "Àdírẹ́sì", "Adresse", "Morada"],
+    ["Email", "Barua pepe", "البريد الإلكتروني", "Imel", "ኢሜይል", "Í-meèlì", "E-mail", "E-mail"],
+    ["Phone", "Simu", "الهاتف", "Waya", "ስልክ", "Fóònù", "Téléphone", "Telefone"],
+    ["Main website", "Tovuti kuu", "الموقع الرئيسي", "Babban shafin yanar gizo", "ዋና ድረ-ገጽ", "Ojú-òpó wẹ́ẹ̀bù àkọ́kọ́", "Site principal", "Site principal"],
+    ["Lagos, Nigeria. Broadcasting to young leaders across Africa.", "Lagos, Nigeria. Tunarusha matangazo kwa viongozi vijana kote Afrika.", "لاغوس، نيجيريا. نبث للقادة الشباب في جميع أنحاء أفريقيا.", "Lagos, Najeriya. Muna watsa shirye-shirye ga matasa shugabanni a duk faɗin Afirka.", "ሌጎስ፣ ናይጄሪያ። በመላው አፍሪካ ላሉ ወጣት መሪዎች እናሰራጫለን።", "Èkó, Nàìjíríà. A ń gbé ètò jáde fún àwọn ọ̀dọ́ aṣáájú káàkiri Áfíríkà.", "Lagos, Nigeria. Diffusion pour les jeunes leaders de toute l'Afrique.", "Lagos, Nigéria. A transmitir para jovens líderes de toda a África."],
   ];
 
   // Phrases with a part that changes ($1 is kept).
@@ -166,6 +178,8 @@
         "© $1 Future Africa Leaders Foundation. FALF TV. Duk haƙƙoƙi an kiyaye su.",
         "© $1 Future Africa Leaders Foundation. FALF TV. መብቱ በሕግ የተጠበቀ ነው።",
         "© $1 Future Africa Leaders Foundation. FALF TV. Gbogbo ẹ̀tọ́ wà ní ìpamọ́.",
+        "© $1 Future Africa Leaders Foundation. FALF TV. Tous droits réservés.",
+        "© $1 Future Africa Leaders Foundation. FALF TV. Todos os direitos reservados.",
       ],
     ],
   ];
