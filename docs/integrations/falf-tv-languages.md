@@ -26,6 +26,14 @@ Once this is merged and deployed, it is served at
   - Français, Português, Arabic: the human interpreters' booths;
   - Kiswahili, Hausa, Igbo: live captions, read aloud by the browser.
 
+In Kiswahili, Hausa and Igbo the captions also show on falf.tv's own player
+(over `#livePlayer`, else the page's first `<video>`), read aloud while the
+programme's sound dips to a quarter; a "Read aloud" button beside the menu
+turns the voice off. They come from the translation worker's feed,
+`https://translate.neoconference.app/translations/<room>/<lang>` (the one the
+player reads; open to any site). `data-captions="off"` turns them off, or
+`data-captions="<url>"` points at another feed.
+
   Amharic and Yorùbá get no Listen button: the translation service (DeepL)
   does not translate into them, so the player could only play the English
   floor. `falfTvLanguages.smoke.ts` fails if that changes, so the button can

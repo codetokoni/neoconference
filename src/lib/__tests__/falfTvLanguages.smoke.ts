@@ -9,7 +9,9 @@
 // - a phrase keeps the spaces around it, and unknown words stay as they are;
 // - "Listen in …" is offered exactly for the languages the player can open
 //   on (a booth or captions), so Amharic and Yorùbá, which DeepL does not
-//   translate into, get no button that would open the player in English.
+//   translate into, get no button that would open the player in English;
+// - captions on falf.tv's own player exactly for the languages the player
+//   captions (its "-t-" channels), the same feed.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,7 +20,7 @@ import vm from "node:vm";
 import { channelIdForLang, channelsForRoom, machineChannelsForRoom } from "../simulcast";
 
 type Menu = {
-  languages: { code: string; name: string; listen: boolean }[];
+  languages: { code: string; name: string; listen: boolean; captions: boolean }[];
   rows: string[][];
   lookup: (text: string, lang: string) => string | null;
 };
@@ -78,7 +80,11 @@ for (const l of menu.languages) {
   const id = channelIdForLang(l.code, booths, more);
   if (l.listen) assert.ok(id, `${l.code}: the player has it`);
   else assert.equal(id, null, `${l.code}: the player gained it; give it a Listen button in languages.js`);
+  // Captions over falf.tv's player: where the player's channel is captions.
+  assert.equal(l.captions, Boolean(id && id.includes("-t-")), `${l.code}: captions on falf.tv as on the player`);
 }
+assert.equal(menu.languages.filter((l) => l.captions).map((l) => l.code).join(","), "sw,ha,ig");
+assert.ok(source.includes('"https://translate.neoconference.app"'), "the captions feed the player reads");
 
 // The player's side of the link.
 assert.equal(channelIdForLang("ar", booths, more), "fala2026-a-ar", "Arabic: the interpreter booth");
@@ -93,4 +99,4 @@ assert.equal(channelIdForLang("", booths, more), null);
 assert.equal(channelIdForLang(undefined, booths, more), null);
 assert.equal(channelIdForLang("xx", booths, more), null);
 
-console.log(`falfTvLanguages: ${menu.rows.length} phrases in 8 languages; Listen for ${menu.languages.filter((l) => l.listen).map((l) => l.code).join(", ")}`);
+console.log(`falfTvLanguages: ${menu.rows.length} phrases in 8 languages; Listen for ${menu.languages.filter((l) => l.listen).map((l) => l.code).join(", ")}; captions on falf.tv for ${menu.languages.filter((l) => l.captions).map((l) => l.code).join(", ")}`);

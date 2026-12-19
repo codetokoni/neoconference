@@ -11,6 +11,10 @@
  * opens the NeoLinguaMeet player on that language: the French, Portuguese
  * or Arabic interpreter, or live captions read aloud in Kiswahili, Hausa
  * or Igbo.
+ * In Kiswahili, Hausa and Igbo the live captions also show on falf.tv's own
+ * player, over the picture, and are read aloud by the browser while the
+ * programme's sound dips under them. A "Read aloud" button beside the menu
+ * turns the voice off and on.
  * Amharic and Yorùbá have no live captions yet (the translation service has
  * no Amharic or Yorùbá), so for them only the page is translated.
  *
@@ -25,10 +29,15 @@
  *                live player's status bar on tv.php, else a small button at
  *                the bottom left of the page.
  *   data-base    NeoLinguaMeet's address (default https://neolinguameet.com).
+ *   data-captions  The live captions service (default
+ *                https://translate.neoconference.app), or "off" for none on
+ *                the page.
  *
  * The file may also be copied to falf.tv's own server and loaded from there.
- * It reads and sends nothing: the choice is kept in this browser only
- * (localStorage "falftv:lang"). A link can pick the language: tv.php?lang=sw.
+ * It sends nothing about viewers: the choice is kept in this browser only
+ * (localStorage "falftv:lang"). Captions are read from the captions service
+ * while a caption language is chosen. A link can pick the language:
+ * tv.php?lang=sw.
  * window.FalfTvLanguages.set("ha") changes it from other scripts.
  *
  * Translations: written for FALF TV on 19 Dec 2026 (Igbo added the same
@@ -46,12 +55,12 @@
 
   var LANGS = [
     { code: "en", name: "English" },
-    { code: "sw", name: "Kiswahili", listen: true },
+    { code: "sw", name: "Kiswahili", listen: true, captions: true },
     { code: "ar", name: "العربية", dir: "rtl", listen: true },
-    { code: "ha", name: "Hausa", listen: true },
+    { code: "ha", name: "Hausa", listen: true, captions: true },
     { code: "am", name: "አማርኛ" },
     { code: "yo", name: "Yorùbá" },
-    { code: "ig", name: "Igbo", listen: true },
+    { code: "ig", name: "Igbo", listen: true, captions: true },
     { code: "fr", name: "Français", listen: true },
     { code: "pt", name: "Português", listen: true },
   ];
@@ -64,6 +73,7 @@
       language: "Lugha",
       listen: "Sikiliza kwa Kiswahili",
       listenNote: "Manukuu mubashara kwenye NeoLinguaMeet (kichupo kipya)",
+      voice: "Soma kwa sauti",
     },
     ar: {
       language: "اللغة",
@@ -74,6 +84,7 @@
       language: "Harshe",
       listen: "Saurara da Hausa",
       listenNote: "Rubutun fassara kai tsaye a NeoLinguaMeet (sabon shafi)",
+      voice: "Karanta da murya",
     },
     am: { language: "ቋንቋ", listen: "", listenNote: "" },
     yo: { language: "Èdè", listen: "", listenNote: "" },
@@ -91,6 +102,7 @@
       language: "Asụsụ",
       listen: "Gee ntị n'Igbo",
       listenNote: "Ederede ntụgharị ozugbo na NeoLinguaMeet (taabụ ọhụrụ)",
+      voice: "Gụọ ya n'olu",
     },
   };
 
@@ -229,7 +241,7 @@
 
   var api = {
     languages: LANGS.map(function (l) {
-      return { code: l.code, name: l.name, listen: Boolean(l.listen) };
+      return { code: l.code, name: l.name, listen: Boolean(l.listen), captions: Boolean(l.captions) };
     }),
     rows: ROWS,
     lookup: lookup,
@@ -265,6 +277,10 @@
   base = base.replace(/\/+$/, "");
   var room = attr("data-room").replace(/[^a-zA-Z0-9._-]/g, "");
   var target = attr("data-target");
+  // The translation worker's live captions (server-sent events, open to any
+  // site), the same feed NeoLinguaMeet's player reads.
+  var feed = attr("data-captions") || "https://translate.neoconference.app";
+  feed = feed === "off" ? "" : feed.replace(/\/+$/, "");
 
   var STORE = "falftv:lang";
   var ATTRS = ["placeholder", "aria-label", "title"];
@@ -346,6 +362,11 @@
       var titled = m && current !== "en" ? lookup(m[1], current) : null;
       doc.title = titled ? titled + " | FALF TV" : originalTitle;
       doc.documentElement.setAttribute("lang", current === "en" ? originalLang : current);
+      // The player can come later (after signing in): captions start then.
+      if (!cc.es && captionsFor(current)) {
+        startCaptions();
+        paintVoice();
+      }
     } finally {
       if (observer) {
         observer.observe(doc.body, {
@@ -380,14 +401,23 @@
       ".falftv-lang a:hover{background:var(--gold,#e3a92b)}",
       ".falftv-lang a[hidden]{display:none}",
       ".falftv-lang small{display:block;font-weight:500;font-size:.75rem;opacity:.8}",
+      ".falftv-lang button{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;font:inherit;font-weight:600;color:#fff;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.28);border-radius:var(--r,8px);cursor:pointer}",
+      ".falftv-lang button[aria-pressed=false]{opacity:.65;text-decoration:line-through}",
+      ".falftv-lang button:focus-visible{outline:2px solid var(--gold-bright,#f4b63f);outline-offset:2px}",
+      ".falftv-lang button[hidden]{display:none}",
+      ".falftv-cc{position:absolute;left:0;right:0;bottom:12%;z-index:5;display:flex;justify-content:center;padding:0 4%;pointer-events:none}",
+      ".falftv-cc[hidden]{display:none}",
+      ".falftv-cc p{margin:0;max-width:min(960px,100%);padding:.35em .9em;border-radius:8px;background:rgba(0,0,0,.74);color:#fff;font:600 clamp(1rem,2.2vw,1.75rem)/1.35 var(--font-sans,system-ui,sans-serif);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.6)}",
       ".falftv-lang--float{position:fixed;left:16px;bottom:16px;z-index:900;padding:8px 12px;border-radius:12px;background:var(--aubergine,#1d0b31);box-shadow:0 10px 30px -12px rgba(0,0,0,.6)}",
-      "@media print{.falftv-lang{display:none!important}}",
+      "@media print{.falftv-lang,.falftv-cc{display:none!important}}",
     ].join("\n");
     (doc.head || doc.documentElement).appendChild(s);
   }
 
   var GLOBE =
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>';
+  var SPEAKER =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
   var HEADPHONES =
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>';
 
@@ -436,11 +466,33 @@
     wrap.appendChild(listenNote);
     listen.appendChild(wrap);
 
+    var voice = doc.createElement("button");
+    voice.type = "button";
+    voice.hidden = true;
+    voice.innerHTML = SPEAKER; // fixed markup
+    var voiceText = doc.createElement("span");
+    voice.appendChild(voiceText);
+    voice.addEventListener("click", function () {
+      cc.voice = !cc.voice;
+      if (!cc.voice) quiet();
+      paintVoice();
+    });
+
     box.appendChild(label);
     box.appendChild(select);
+    box.appendChild(voice);
     box.appendChild(listen);
     (host || doc.body).appendChild(box);
-    ui = { box: box, select: select, labelText: labelText, listen: listen, listenText: listenText, listenNote: listenNote };
+    ui = {
+      box: box,
+      select: select,
+      labelText: labelText,
+      voice: voice,
+      voiceText: voiceText,
+      listen: listen,
+      listenText: listenText,
+      listenNote: listenNote,
+    };
   }
 
   function paintMenu() {
@@ -462,6 +514,145 @@
       ui.listenText.textContent = "";
       ui.listenNote.textContent = "";
     }
+    paintVoice();
+  }
+
+  function paintVoice() {
+    if (!ui) return;
+    var on = Boolean(cc.es);
+    ui.voice.hidden = !on;
+    ui.voice.setAttribute("aria-pressed", cc.voice ? "true" : "false");
+    ui.voiceText.textContent = on ? (UI[current] || UI.en).voice || "" : "";
+  }
+
+  /* ------------------------------------------------------------ captions */
+
+  // The caption over the player, the feed it comes from, and the voice.
+  var cc = { es: null, box: null, line: null, video: null, voice: true, spoken: 0, speaking: 0, gen: 0, hide: 0, volume: null };
+
+  function captionsFor(code) {
+    var info = langInfo(code);
+    return Boolean(feed && room && info && info.captions && typeof w.EventSource === "function");
+  }
+
+  // The programme's own sound dips while a caption is read, as on NeoLinguaMeet.
+  function setSpeaking(n) {
+    var was = cc.speaking > 0;
+    cc.speaking = Math.max(0, n);
+    var now = cc.speaking > 0;
+    var v = cc.video;
+    if (was === now || !v) return;
+    if (now) {
+      cc.volume = v.volume;
+      v.volume = Math.min(v.volume, 0.25);
+    } else if (cc.volume != null) {
+      v.volume = cc.volume;
+      cc.volume = null;
+    }
+  }
+
+  // Stops whatever is being read, now.
+  function quiet() {
+    cc.gen += 1;
+    try {
+      if (w.speechSynthesis) w.speechSynthesis.cancel();
+    } catch (_e) {
+      /* nothing to stop */
+    }
+    setSpeaking(0);
+  }
+
+  function speak(line, lang) {
+    var synth = w.speechSynthesis;
+    if (!cc.voice || !synth || typeof w.SpeechSynthesisUtterance !== "function") return;
+    if (typeof line.seq === "number") {
+      if (line.seq <= cc.spoken) return;
+      cc.spoken = line.seq;
+    }
+    var u = new w.SpeechSynthesisUtterance(line.text);
+    u.lang = lang;
+    // Few browsers have an Igbo or Hausa voice; the default one reads it then.
+    var voices = synth.getVoices ? synth.getVoices() : [];
+    for (var i = 0; i < voices.length; i++) {
+      if (String(voices[i].lang).toLowerCase().indexOf(lang) === 0) {
+        u.voice = voices[i];
+        break;
+      }
+    }
+    u.rate = 1.05;
+    var gen = cc.gen;
+    var counted = true;
+    function done(e) {
+      if (!counted) return;
+      counted = false;
+      // A browser that wants a click first: the button says the voice is off,
+      // and pressing it is that click.
+      if (e && e.error === "not-allowed") {
+        cc.voice = false;
+        paintVoice();
+      }
+      if (gen === cc.gen) setSpeaking(cc.speaking - 1);
+    }
+    u.onend = done;
+    u.onerror = done;
+    setSpeaking(cc.speaking + 1);
+    try {
+      synth.speak(u);
+    } catch (_e) {
+      done();
+    }
+  }
+
+  function stopCaptions() {
+    if (cc.es) cc.es.close();
+    cc.es = null;
+    clearTimeout(cc.hide);
+    quiet();
+    if (cc.box) cc.box.hidden = true;
+  }
+
+  function startCaptions() {
+    stopCaptions();
+    if (!captionsFor(current)) return;
+    var video = doc.getElementById("livePlayer") || doc.querySelector("video");
+    var host = video && video.parentElement;
+    if (!host) return;
+    if (!cc.box || cc.box.parentNode !== host) {
+      if (cc.box && cc.box.parentNode) cc.box.parentNode.removeChild(cc.box);
+      cc.box = doc.createElement("div");
+      cc.box.className = "falftv-cc";
+      cc.box.setAttribute("data-falftv-skip", "");
+      cc.line = doc.createElement("p");
+      cc.box.appendChild(cc.line);
+      if (w.getComputedStyle && w.getComputedStyle(host).position === "static") host.style.position = "relative";
+      host.appendChild(cc.box);
+    }
+    cc.video = video;
+    cc.box.hidden = true;
+    cc.box.setAttribute("lang", current);
+    cc.spoken = 0;
+    var lang = current;
+    var es = new w.EventSource(feed + "/translations/" + encodeURIComponent(room) + "/" + encodeURIComponent(lang));
+    cc.es = es;
+    es.onmessage = function (ev) {
+      if (cc.es !== es) return;
+      var line;
+      try {
+        line = JSON.parse(ev.data);
+      } catch (_e) {
+        return;
+      }
+      if (!line || typeof line.text !== "string" || !/\S/.test(line.text)) return;
+      cc.line.textContent = line.text;
+      cc.box.hidden = false;
+      // Gone when nobody has spoken for a while.
+      clearTimeout(cc.hide);
+      cc.hide = setTimeout(function () {
+        if (cc.box) cc.box.hidden = true;
+      }, 9000);
+      if (line.final) speak(line, lang);
+    };
+    // EventSource reconnects by itself.
   }
 
   /* --------------------------------------------------------------- state */
@@ -480,6 +671,7 @@
     if (code !== "en" && !observer && typeof MutationObserver === "function") {
       observer = new MutationObserver(schedule);
     }
+    startCaptions();
     paintMenu();
     pass();
   }
