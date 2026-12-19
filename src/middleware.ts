@@ -141,6 +141,9 @@ const isPublicRoute = createRouteMatcher([
   // "What did I miss?" on the player, which the streaming link shows to
   // viewers without an account. Cost-bounded in src/lib/catchUp.ts.
   '/api/video/catchup',
+  // Live captions read aloud in a natural voice, for falf.tv's viewers, who
+  // have no account here. Cost-bounded in src/lib/videoVoice.ts.
+  '/api/video/speak',
   // Participants have no account; the personal code is the credential and
   // the route rate limits hard. /api/video/codes and /feature stay staff-only.
   '/video/join',
