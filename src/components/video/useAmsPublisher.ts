@@ -201,6 +201,40 @@ export function useAmsPublisher(opts: PublisherOptions): PublisherResult {
     if (changed && streamRef.current) void switchTrack("audio", audioDeviceId);
   }, [audioDeviceId, switchTrack]);
 
+  // A phone that was locked, or switched to another app, often comes back
+  // with its camera (or mic) muted or ended for good: the picture stays
+  // black even with the page on screen, and a switch tried while the page
+  // was hidden fails. So once the page is back in view, give the browser a
+  // moment, then reopen any track that is still dead.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const stream = streamRef.current;
+      if (!stream || deadRef.current || document.visibilityState !== "visible") return;
+      for (const t of stream.getTracks()) {
+        if (t.readyState === "live" && !t.muted) continue;
+        const kind = t.kind as "video" | "audio";
+        if (kind === "video" && (audioOnly || source === "screen")) continue;
+        // A muted camera still holds the device: let it go so it can open again.
+        if (kind === "video" && t.readyState === "live") t.stop();
+        void switchTrackRef.current?.(kind, kind === "video" ? videoDeviceRef.current : audioDeviceRef.current);
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      timer = setTimeout(check, 1500);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, [audioOnly, source]);
+
   const start = useCallback(() => {
     setError(null);
     setRunning(true);
