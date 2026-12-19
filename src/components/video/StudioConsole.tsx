@@ -8,6 +8,7 @@ import {
   channelsForRoom,
   videoChannelForRoom,
 } from "@/lib/simulcast";
+import { roomMainTrack } from "@/lib/participantCodes";
 
 /**
  * Quality presets.
@@ -84,7 +85,11 @@ export default function StudioConsole({ room = SIMULCAST_MAIN }: { room?: string
   const pub = useAmsPublisher({
     wsUrl: process.env.NEXT_PUBLIC_AMS_WS ?? "",
     streamId,
-    mainTrack: room,
+    // The room's group is `<room>-room`, the one the audience player and the
+    // status route read (and the one participant phones join). Publishing with
+    // the bare room name made AMS open a second group nobody listens to, so a
+    // booth on air was never heard (19 Dec 2026).
+    mainTrack: roomMainTrack(room),
     source,
     audioOnly: booth,
     videoDeviceId,
