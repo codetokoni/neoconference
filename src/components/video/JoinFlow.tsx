@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAmsPublisher } from "./useAmsPublisher";
+import { useScreenWakeLock } from "./useScreenWakeLock";
 import SimulcastPlayer from "./SimulcastPlayer";
 import AudioMeter from "./AudioMeter";
 import DeviceSettings, { type DeviceChoice } from "./DeviceSettings";
@@ -131,6 +132,8 @@ export default function JoinFlow({ room = SIMULCAST_MAIN }: { room?: string }) {
   const [preview, setPreview] = useState<MediaStream | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const publishing = Boolean(pub.localStream);
+  // A locked phone sends no camera: keep the screen on while it is on.
+  useScreenWakeLock(publishing);
   const refreshDevices = devices.refresh;
   useEffect(() => {
     if (!testing || publishing) return;
