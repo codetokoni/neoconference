@@ -628,6 +628,12 @@ export default function QueueBoard({
   );
 }
 
+// Label sizes on the queue's screen view, as a share of the tile's
+// shorter side (the tile is a size container there): one person on a
+// projector gets an ~80px name, fifty tiles still ~15px.
+const DISPLAY_NAME = "clamp(13px, 8cqmin, 84px)";
+const DISPLAY_SMALL = "clamp(10px, 3.6cqmin, 34px)";
+
 /**
  * One tile in the queue grid. Same shape as the Camera board's tile
  * (aspect-4/3, slot number top-left, name bottom, video for live
@@ -717,6 +723,10 @@ function QueueTile({
             ? "border-emerald-500/40"
             : "border-white/10")
       }
+      // On a screen the tile is a size container, so its labels below
+      // scale with the tile: one person filling a projector gets a name
+      // the room can read, fifty small tiles still get a usable one.
+      style={display ? { containerType: "size" } : undefined}
       title={
         display
           ? participant?.name ?? streamId
@@ -760,25 +770,58 @@ function QueueTile({
         </span>
       )}
 
-      <span className="absolute left-1 top-0.5 font-mono text-[9.5px] text-white/70">
-        {participant?.slot ?? "??"}
-      </span>
+      {display ? (
+        <>
+          <span
+            className="absolute left-[2cqmin] top-[1.5cqmin] font-mono text-white/75"
+            style={{ fontSize: DISPLAY_SMALL }}
+          >
+            {participant?.slot ?? "??"}
+          </span>
+          <span className="absolute right-[2cqmin] top-[1.5cqmin] flex flex-col items-end gap-[1cqmin]">
+            <span className="font-mono uppercase tracking-[0.1em] text-white/75" style={{ fontSize: DISPLAY_SMALL }}>
+              #{position}
+            </span>
+            {first && (
+              <span
+                className="rounded-sm bg-amber-400 px-[1cqmin] font-mono tracking-[0.1em] text-[#14100a]"
+                style={{ fontSize: DISPLAY_SMALL }}
+              >
+                NEXT
+              </span>
+            )}
+          </span>
+          <span
+            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-[2.5cqmin] pb-[2cqmin] pt-[6cqmin] font-semibold leading-tight text-white"
+            style={{ fontSize: DISPLAY_NAME }}
+          >
+            {/* Two lines before it cuts, so a long name is read, not clipped. */}
+            <span className="line-clamp-2 break-words">{participant?.name ?? streamId}</span>
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="absolute left-1 top-0.5 font-mono text-[9.5px] text-white/70">
+            {participant?.slot ?? "??"}
+          </span>
 
-      <span className="absolute right-1 top-0.5 font-mono text-[8.5px] uppercase tracking-[0.14em] text-white/70">
-        #{position}
-      </span>
+          <span className="absolute right-1 top-0.5 font-mono text-[8.5px] uppercase tracking-[0.14em] text-white/70">
+            #{position}
+          </span>
 
-      {first && (
-        <span className="absolute right-1 top-4 rounded-sm bg-amber-400 px-1 font-mono text-[8px] tracking-[0.1em] text-[#14100a]">
-          NEXT
-        </span>
+          {first && (
+            <span className="absolute right-1 top-4 rounded-sm bg-amber-400 px-1 font-mono text-[8px] tracking-[0.1em] text-[#14100a]">
+              NEXT
+            </span>
+          )}
+
+          <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 pr-12 text-[10px] font-semibold text-white/90">
+            {/* On camera, the video covers the tile: their photo goes by the name. */}
+            {playing && participant && <RosterPhoto src={participant.photo} name={participant.name} size={16} className="rounded-sm" />}
+            <span className="min-w-0 truncate">{participant?.name ?? streamId}</span>
+          </span>
+        </>
       )}
-
-      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-0.5 pr-12 text-[10px] font-semibold text-white/90">
-        {/* On camera, the video covers the tile: their photo goes by the name. */}
-        {playing && participant && <RosterPhoto src={participant.photo} name={participant.name} size={16} className="rounded-sm" />}
-        <span className="min-w-0 truncate">{participant?.name ?? streamId}</span>
-      </span>
 
       {/* Persistent AIR button — the destructive "take to air" now
           lives on an explicit affordance, not the whole tile. Red to
