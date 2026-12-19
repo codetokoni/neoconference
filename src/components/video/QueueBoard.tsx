@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAmsMultitrack } from "./useAmsMultitrack";
+import { useHeldFrame } from "./useHeldFrame";
 import { useStallRestart } from "./useStallRestart";
 import Spotlight from "./Spotlight";
 import RosterPhoto from "./RosterPhoto";
@@ -682,6 +683,10 @@ function QueueTile({
   const enabled = Boolean(participant?.live) && Boolean(streamId);
   const { videoStream, restart, state, refusal } = useAmsMultitrack(streamId, enabled);
   useStallRestart(ref, enabled && state === "playing", restart);
+  // A phone locked or in the background sends black: keep their last good
+  // picture up until the live one is back.
+  const holdRef = useRef<HTMLCanvasElement | null>(null);
+  const held = useHeldFrame(ref, holdRef, enabled && Boolean(videoStream));
   const serverBusy = enabled && refusal === "highResourceUsage";
 
   useEffect(() => {
@@ -752,7 +757,18 @@ function QueueTile({
       {!playing && participant?.photo && (
         <RosterPhoto src={participant.photo} name={participant.name} fill className="opacity-60 grayscale-[35%]" />
       )}
-      {!participant?.live && (
+      <canvas
+        ref={holdRef}
+        aria-hidden
+        data-held={held ? "1" : undefined}
+        className={"pointer-events-none absolute inset-0 h-full w-full object-cover" + (held ? "" : " hidden")}
+      />
+      {held && !display && (
+        <span className="absolute left-1/2 top-1 -translate-x-1/2 rounded-sm bg-black/70 px-1 font-mono text-[8px] uppercase tracking-[0.12em] text-amber-200/90">
+          Picture paused · last frame
+        </span>
+      )}
+      {!participant?.live && !(display && held) && (
         <span className="absolute inset-0 flex items-center justify-center px-1 text-center">
           <span
             className={
