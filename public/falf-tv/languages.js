@@ -1,0 +1,490 @@
+/*!
+ * FALF TV languages: a language menu for https://www.falf.tv
+ *
+ * Adds Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic) and Yorùbá, the
+ * five most-spoken languages in Africa (first and second language speakers),
+ * beside English. Picking one translates the site's own words: menus,
+ * buttons, the sign-in box, the player and the footer. Chat messages and
+ * programme titles stay as they were written.
+ *
+ * For a programme that NeoLinguaMeet also carries, a "Listen in …" button
+ * opens the NeoLinguaMeet player on that language: the Arabic interpreter,
+ * or live captions read aloud in Kiswahili or Hausa. Amharic and Yorùbá
+ * have no live captions yet (the translation service has no Amharic or
+ * Yorùbá), so for them only the page is translated.
+ *
+ * Paste before </body> on every page (or only on tv.php):
+ *
+ *   <script src="https://neolinguameet.com/falf-tv/languages.js" defer></script>
+ *
+ * Optional attributes on the script tag:
+ *   data-room    NeoLinguaMeet room carrying today's programme, e.g. "fala2026".
+ *                Without it there is no "Listen in …" button.
+ *   data-target  CSS selector of the element to put the menu in. Default: the
+ *                live player's status bar on tv.php, else a small button at
+ *                the bottom left of the page.
+ *   data-base    NeoLinguaMeet's address (default https://neolinguameet.com).
+ *
+ * The file may also be copied to falf.tv's own server and loaded from there.
+ * It reads and sends nothing: the choice is kept in this browser only
+ * (localStorage "falftv:lang"). A link can pick the language: tv.php?lang=sw.
+ * window.FalfTvLanguages.set("ha") changes it from other scripts.
+ *
+ * Translations: written for FALF TV on 19 Dec 2026; worth a read by a native
+ * speaker of each language. Add a phrase by adding a row to ROWS (English
+ * first, exactly as the page shows it).
+ */
+(function () {
+  "use strict";
+
+  var w = typeof window !== "undefined" ? window : {};
+  if (w.FalfTvLanguages) return;
+
+  /* ---------------------------------------------------------------- data */
+
+  var LANGS = [
+    { code: "en", name: "English" },
+    { code: "sw", name: "Kiswahili", listen: true },
+    { code: "ar", name: "العربية", dir: "rtl", listen: true },
+    { code: "ha", name: "Hausa", listen: true },
+    { code: "am", name: "አማርኛ" },
+    { code: "yo", name: "Yorùbá" },
+  ];
+  var CODES = ["sw", "ar", "ha", "am", "yo"];
+
+  // The menu's own words.
+  var UI = {
+    en: { language: "Language", listen: "", listenNote: "" },
+    sw: {
+      language: "Lugha",
+      listen: "Sikiliza kwa Kiswahili",
+      listenNote: "Manukuu mubashara kwenye NeoLinguaMeet (kichupo kipya)",
+    },
+    ar: {
+      language: "اللغة",
+      listen: "استمع بالعربية",
+      listenNote: "ترجمة فورية على NeoLinguaMeet (علامة تبويب جديدة)",
+    },
+    ha: {
+      language: "Harshe",
+      listen: "Saurara da Hausa",
+      listenNote: "Rubutun fassara kai tsaye a NeoLinguaMeet (sabon shafi)",
+    },
+    am: { language: "ቋንቋ", listen: "", listenNote: "" },
+    yo: { language: "Èdè", listen: "", listenNote: "" },
+  };
+
+  // [English, Kiswahili, Arabic, Hausa, Amharic, Yorùbá]
+  var ROWS = [
+    // Header, menu and top bar
+    ["Skip to content", "Ruka hadi maudhui", "انتقل إلى المحتوى", "Tsallaka zuwa abun ciki", "ወደ ይዘቱ ይዝለሉ", "Fo sí àkóónú"],
+    ["On air now. Watch live", "Tuko hewani sasa. Tazama mubashara", "على الهواء الآن. شاهد البث المباشر", "Muna kan iska yanzu. Kalli kai tsaye", "አሁን በአየር ላይ ነው። በቀጥታ ይመልከቱ", "A wà lórí afẹ́fẹ́ báyìí. Wò ó láàyè"],
+    ["Follow us", "Tufuate", "تابعونا", "Ku biyo mu", "ይከተሉን", "Tẹ̀lé wa"],
+    ["Menu", "Menyu", "القائمة", "Menu", "ምናሌ", "Àkójọ"],
+    ["Home", "Nyumbani", "الرئيسية", "Gida", "መነሻ", "Ilé"],
+    ["Live TV", "TV Mubashara", "البث المباشر", "Talabijin Kai Tsaye", "ቀጥታ ቲቪ", "Tẹlifíṣọ̀n Láàyè"],
+    ["TV Schedule", "Ratiba ya TV", "جدول البرامج", "Jadawalin Shirye-shirye", "የቲቪ መርሐ ግብር", "Ètò Tẹlifíṣọ̀n"],
+    ["Categories", "Makundi", "الفئات", "Rukunoni", "ምድቦች", "Àwọn Ẹ̀ka"],
+    ["About", "Kuhusu", "من نحن", "Game da mu", "ስለ እኛ", "Nípa wa"],
+    ["Contact", "Wasiliana", "اتصل بنا", "Tuntuɓe mu", "ያግኙን", "Kàn sí wa"],
+    ["(opens in a new tab)", "(inafunguka kwenye kichupo kipya)", "(يفتح في علامة تبويب جديدة)", "(yana buɗewa a sabon shafi)", "(በአዲስ ትር ይከፈታል)", "(ó ń ṣí ní táàbù tuntun)"],
+    ["Sign in", "Ingia", "تسجيل الدخول", "Shiga", "ይግቡ", "Wọlé"],
+    ["Watch Live", "Tazama Mubashara", "شاهد مباشرة", "Kalli Kai Tsaye", "በቀጥታ ይመልከቱ", "Wò ó Láàyè"],
+    ["Watch FALF TV live", "Tazama FALF TV mubashara", "شاهد FALF TV مباشرة", "Kalli FALF TV kai tsaye", "FALF TVን በቀጥታ ይመልከቱ", "Wo FALF TV láàyè"],
+    ["Open menu", "Fungua menyu", "افتح القائمة", "Buɗe menu", "ምናሌውን ክፈት", "Ṣí àkójọ"],
+    ["Close", "Funga", "إغلاق", "Rufe", "ዝጋ", "Padé"],
+    ["Back to top", "Rudi juu", "العودة إلى الأعلى", "Koma sama", "ወደ ላይ ተመለስ", "Padà sí òkè"],
+
+    // Sign-in box
+    ["Welcome to FALF TV", "Karibu FALF TV", "مرحبًا بك في FALF TV", "Barka da zuwa FALF TV", "ወደ FALF TV እንኳን በደህና መጡ", "Ẹ kú àbọ̀ sí FALF TV"],
+    ["Sign in to watch live, join the chat and comment.", "Ingia ili utazame mubashara, ujiunge na gumzo na utoe maoni.", "سجّل الدخول لمشاهدة البث المباشر والانضمام إلى الدردشة والتعليق.", "Shiga don kallon kai tsaye, shiga hira da yin sharhi.", "በቀጥታ ለመመልከት፣ ውይይቱን ለመቀላቀል እና አስተያየት ለመስጠት ይግቡ።", "Wọlé láti wò ó láàyè, darapọ̀ mọ́ ìjíròrò kí o sì sọ èrò rẹ."],
+    ["Continue with KingsChat", "Endelea na KingsChat", "المتابعة باستخدام KingsChat", "Ci gaba da KingsChat", "በKingsChat ይቀጥሉ", "Tẹ̀síwájú pẹ̀lú KingsChat"],
+    ["or sign in with email", "au ingia kwa barua pepe", "أو سجّل الدخول بالبريد الإلكتروني", "ko shiga da imel", "ወይም በኢሜይል ይግቡ", "tàbí wọlé pẹ̀lú í-meèlì"],
+    ["Full name", "Jina kamili", "الاسم الكامل", "Cikakken suna", "ሙሉ ስም", "Orúkọ kíkún"],
+    ["Enter your full name", "Andika jina lako kamili", "أدخل اسمك الكامل", "Rubuta cikakken sunanka", "ሙሉ ስምዎን ያስገቡ", "Kọ orúkọ rẹ kíkún"],
+    ["Email address", "Anwani ya barua pepe", "البريد الإلكتروني", "Adireshin imel", "የኢሜይል አድራሻ", "Àdírẹ́sì í-meèlì"],
+    ["We will email you a one-time code. No password needed.", "Tutakutumia msimbo wa mara moja kwa barua pepe. Hakuna nenosiri linalohitajika.", "سنرسل إليك رمزًا لمرة واحدة عبر البريد الإلكتروني. لا حاجة إلى كلمة مرور.", "Za mu aiko maka da lambar shiga ta lokaci ɗaya ta imel. Ba a buƙatar kalmar sirri.", "የአንድ ጊዜ ኮድ በኢሜይል እንልክልዎታለን። የይለፍ ቃል አያስፈልግም።", "A ó fi kóòdù ìgbà-kan ránṣẹ́ sí í-meèlì rẹ. O kò nílò ọ̀rọ̀ aṣínà."],
+    ["Opening KingsChat...", "Inafungua KingsChat...", "جارٍ فتح KingsChat...", "Ana buɗe KingsChat...", "KingsChat በመክፈት ላይ...", "Ó ń ṣí KingsChat..."],
+    ["Connecting to KingsChat...", "Inaunganisha na KingsChat...", "جارٍ الاتصال بـ KingsChat...", "Ana haɗawa da KingsChat...", "ከKingsChat ጋር በመገናኘት ላይ...", "Ó ń so pọ̀ mọ́ KingsChat..."],
+    ["Popups are blocked. Please allow popups and try again.", "Madirisha ibukizi yamezuiwa. Tafadhali yaruhusu kisha ujaribu tena.", "النوافذ المنبثقة محظورة. يُرجى السماح بها والمحاولة مرة أخرى.", "An toshe tagogin da ke fitowa. Da fatan za a ba su izini a sake gwadawa.", "ብቅ-ባይ መስኮቶች ታግደዋል። እባክዎ ይፍቀዱ እና እንደገና ይሞክሩ።", "A ti dí àwọn fèrèsé agbéjáde. Jọ̀wọ́ gbà wọ́n láàyè kí o sì tún gbìyànjú."],
+    ["KingsChat window closed. You can try again.", "Dirisha la KingsChat limefungwa. Unaweza kujaribu tena.", "أُغلقت نافذة KingsChat. يمكنك المحاولة مرة أخرى.", "An rufe tagar KingsChat. Za ka iya sake gwadawa.", "የKingsChat መስኮት ተዘግቷል። እንደገና መሞከር ይችላሉ።", "Fèrèsé KingsChat ti padé. O lè tún gbìyànjú."],
+    ["KingsChat login failed. Please try again.", "Kuingia kwa KingsChat kumeshindikana. Tafadhali jaribu tena.", "فشل تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Shiga ta KingsChat bai yi nasara ba. Da fatan a sake gwadawa.", "በKingsChat መግባት አልተሳካም። እባክዎ እንደገና ይሞክሩ።", "Wíwọlé pẹ̀lú KingsChat kò yọrí sí rere. Jọ̀wọ́ tún gbìyànjú."],
+    ["Verifying...", "Inathibitisha...", "جارٍ التحقق...", "Ana tantancewa...", "በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò..."],
+    ["Verifying your KingsChat account...", "Inathibitisha akaunti yako ya KingsChat...", "جارٍ التحقق من حسابك على KingsChat...", "Ana tantance asusunka na KingsChat...", "የKingsChat መለያዎን በማረጋገጥ ላይ...", "Ó ń ṣàyẹ̀wò àkáǹtì KingsChat rẹ..."],
+    ["Signed in", "Umeingia", "تم تسجيل الدخول", "An shiga", "ገብተዋል", "O ti wọlé"],
+    ["KingsChat connected. Redirecting...", "KingsChat imeunganishwa. Inakuelekeza...", "تم ربط KingsChat. جارٍ التحويل...", "An haɗa KingsChat. Ana tura ka...", "KingsChat ተገናኝቷል። በማዘዋወር ላይ...", "KingsChat ti so pọ̀. Ó ń darí rẹ..."],
+    ["KingsChat login could not be completed.", "Kuingia kwa KingsChat hakukukamilika.", "تعذّر إكمال تسجيل الدخول عبر KingsChat.", "Ba a iya kammala shiga ta KingsChat ba.", "በKingsChat መግባቱ ሊጠናቀቅ አልቻለም።", "Wíwọlé pẹ̀lú KingsChat kò parí."],
+    ["Could not verify KingsChat login. Please try again.", "Imeshindwa kuthibitisha kuingia kwa KingsChat. Tafadhali jaribu tena.", "تعذّر التحقق من تسجيل الدخول عبر KingsChat. يُرجى المحاولة مرة أخرى.", "Ba a iya tantance shigar KingsChat ba. Da fatan a sake gwadawa.", "የKingsChat መግቢያን ማረጋገጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።", "A kò lè ṣàyẹ̀wò wíwọlé KingsChat. Jọ̀wọ́ tún gbìyànjú."],
+
+    // Live player and chat
+    ["Live now", "Mubashara sasa", "مباشر الآن", "Kai tsaye yanzu", "አሁን በቀጥታ", "Láàyè báyìí"],
+    ["STREAMING NOW", "INARUSHWA SASA", "يُبث الآن", "ANA WATSAWA YANZU", "አሁን በመተላለፍ ላይ", "Ó Ń LỌ LỌ́WỌ́ BÁYÌÍ"],
+    ["Sign in to watch live", "Ingia ili utazame mubashara", "سجّل الدخول لمشاهدة البث المباشر", "Shiga don kallon kai tsaye", "በቀጥታ ለመመልከት ይግቡ", "Wọlé láti wò ó láàyè"],
+    ["It is free. Sign in with KingsChat or your email to watch and join the chat.", "Ni bure. Ingia kwa KingsChat au barua pepe yako ili utazame na ujiunge na gumzo.", "إنه مجاني. سجّل الدخول عبر KingsChat أو بريدك الإلكتروني للمشاهدة والانضمام إلى الدردشة.", "Kyauta ne. Shiga da KingsChat ko imel ɗinka don kallo da shiga hira.", "ነጻ ነው። ለመመልከት እና ውይይቱን ለመቀላቀል በKingsChat ወይም በኢሜይልዎ ይግቡ።", "Ọ̀fẹ́ ni. Wọlé pẹ̀lú KingsChat tàbí í-meèlì rẹ láti wò ó kí o sì darapọ̀ mọ́ ìjíròrò."],
+    ["Sign in to watch", "Ingia ili utazame", "سجّل الدخول للمشاهدة", "Shiga don kallo", "ለመመልከት ይግቡ", "Wọlé láti wò ó"],
+    ["Live Chat", "Gumzo Mubashara", "الدردشة المباشرة", "Hira Kai Tsaye", "ቀጥታ ውይይት", "Ìjíròrò Láàyè"],
+    ["online", "mtandaoni", "متصل", "a kan layi", "በመስመር ላይ", "lórí ayélujára"],
+    ["Sign in to join the chat", "Ingia ili ujiunge na gumzo", "سجّل الدخول للانضمام إلى الدردشة", "Shiga don shiga hira", "ውይይቱን ለመቀላቀል ይግቡ", "Wọlé láti darapọ̀ mọ́ ìjíròrò"],
+    ["Sign in to chat...", "Ingia ili kuzungumza...", "سجّل الدخول للدردشة...", "Shiga don yin hira...", "ለመወያየት ይግቡ...", "Wọlé láti bá wa sọ̀rọ̀..."],
+    ["Send", "Tuma", "إرسال", "Aika", "ላክ", "Fi ránṣẹ́"],
+
+    // Share box
+    ["Connect Others", "Unganisha Wengine", "اربط الآخرين", "Haɗa Wasu", "ሌሎችን ያገናኙ", "So Àwọn Míràn Pọ̀"],
+    ["Share FALF TV with your family and friends.", "Shiriki FALF TV na familia na marafiki zako.", "شارك FALF TV مع عائلتك وأصدقائك.", "Raba FALF TV da iyalanka da abokanka.", "FALF TVን ከቤተሰብዎ እና ከጓደኞችዎ ጋር ያጋሩ።", "Pín FALF TV pẹ̀lú ẹbí àti àwọn ọ̀rẹ́ rẹ."],
+    ["Copy Link", "Nakili Kiungo", "نسخ الرابط", "Kwafi Hanyar", "ሊንኩን ቅዳ", "Ṣẹ̀dà Ìjápọ̀"],
+    ["Copied!", "Imenakiliwa!", "تم النسخ!", "An kwafa!", "ተቀድቷል!", "A ti ṣẹ̀dà rẹ̀!"],
+
+    // Partner band and footer
+    ["Partner with us", "Shirikiana nasi", "كن شريكًا معنا", "Yi haɗin gwiwa da mu", "ከእኛ ጋር ይተባበሩ", "Bá wa ṣe àjọṣepọ̀"],
+    ["Help us raise Africa's next generation of leaders", "Tusaidie kulea kizazi kijacho cha viongozi wa Afrika", "ساعدنا في إعداد الجيل القادم من قادة أفريقيا", "Taimaka mana mu raya sabon ƙarni na shugabannin Afirka", "የአፍሪካን ቀጣይ ትውልድ መሪዎች እንድናፈራ ይርዱን", "Ràn wá lọ́wọ́ láti tọ́ ìran aṣáájú tí ń bọ̀ ní Áfíríkà"],
+    ["Give Now", "Toa Sasa", "تبرّع الآن", "Ba da Gudummawa Yanzu", "አሁን ይለግሱ", "Ṣètọrẹ Báyìí"],
+    ["Watch FALF TV", "Tazama FALF TV", "شاهد FALF TV", "Kalli FALF TV", "FALF TV ይመልከቱ", "Wo FALF TV"],
+    ["The broadcast home of the Future Africa Leaders Foundation. Live programmes, documentaries and the stories of godly young leaders transforming their communities, nations and the African continent.",
+      "Nyumbani kwa matangazo ya Future Africa Leaders Foundation. Vipindi mubashara, makala na hadithi za viongozi vijana wacha Mungu wanaobadilisha jamii zao, mataifa yao na bara la Afrika.",
+      "البيت الإعلامي لمؤسسة Future Africa Leaders Foundation. برامج مباشرة وأفلام وثائقية وقصص قادة شباب أتقياء يغيّرون مجتمعاتهم وأوطانهم والقارة الأفريقية.",
+      "Gidan watsa shirye-shirye na Future Africa Leaders Foundation. Shirye-shirye kai tsaye, shirye-shiryen gaskiya da labaran matasa shugabanni masu tsoron Allah da ke canza al'ummominsu, ƙasashensu da nahiyar Afirka.",
+      "የFuture Africa Leaders Foundation የስርጭት ቤት። ቀጥታ ፕሮግራሞች፣ ዘጋቢ ፊልሞች እና ማህበረሰቦቻቸውን፣ አገሮቻቸውን እና የአፍሪካን አህጉር የሚለውጡ እግዚአብሔርን የሚፈሩ ወጣት መሪዎች ታሪኮች።",
+      "Ilé ìgbóhùnsáfẹ́fẹ́ ti Future Africa Leaders Foundation. Àwọn ètò láàyè, àwọn fíìmù àkọsílẹ̀ àti ìtàn àwọn ọ̀dọ́ aṣáájú olùbẹ̀rù Ọlọ́run tí ń yí àwùjọ wọn, orílẹ̀-èdè wọn àti ilẹ̀ Áfíríkà padà."],
+    ["Watch", "Tazama", "شاهد", "Kallo", "ይመልከቱ", "Wò ó"],
+    ["About FALF TV", "Kuhusu FALF TV", "عن FALF TV", "Game da FALF TV", "ስለ FALF TV", "Nípa FALF TV"],
+    ["Popular Categories", "Makundi Maarufu", "الفئات الشائعة", "Shahararrun Rukunoni", "ታዋቂ ምድቦች", "Àwọn Ẹ̀ka Olókìkí"],
+    ["Get In Touch", "Wasiliana Nasi", "تواصل معنا", "Tuntuɓe Mu", "ያግኙን", "Kàn sí Wa"],
+    ["Address", "Anwani", "العنوان", "Adireshi", "አድራሻ", "Àdírẹ́sì"],
+    ["Email", "Barua pepe", "البريد الإلكتروني", "Imel", "ኢሜይል", "Í-meèlì"],
+    ["Phone", "Simu", "الهاتف", "Waya", "ስልክ", "Fóònù"],
+    ["Main website", "Tovuti kuu", "الموقع الرئيسي", "Babban shafin yanar gizo", "ዋና ድረ-ገጽ", "Ojú-òpó wẹ́ẹ̀bù àkọ́kọ́"],
+    ["Lagos, Nigeria. Broadcasting to young leaders across Africa.", "Lagos, Nigeria. Tunarusha matangazo kwa viongozi vijana kote Afrika.", "لاغوس، نيجيريا. نبث للقادة الشباب في جميع أنحاء أفريقيا.", "Lagos, Najeriya. Muna watsa shirye-shirye ga matasa shugabanni a duk faɗin Afirka.", "ሌጎስ፣ ናይጄሪያ። በመላው አፍሪካ ላሉ ወጣት መሪዎች እናሰራጫለን።", "Èkó, Nàìjíríà. A ń gbé ètò jáde fún àwọn ọ̀dọ́ aṣáájú káàkiri Áfíríkà."],
+  ];
+
+  // Phrases with a part that changes ($1 is kept).
+  var PATTERNS = [
+    [
+      /^© (\d{4}) Future Africa Leaders Foundation\. FALF TV\. All rights reserved\.$/,
+      [
+        "© $1 Future Africa Leaders Foundation. FALF TV. Haki zote zimehifadhiwa.",
+        "© $1 Future Africa Leaders Foundation. FALF TV. جميع الحقوق محفوظة.",
+        "© $1 Future Africa Leaders Foundation. FALF TV. Duk haƙƙoƙi an kiyaye su.",
+        "© $1 Future Africa Leaders Foundation. FALF TV. መብቱ በሕግ የተጠበቀ ነው።",
+        "© $1 Future Africa Leaders Foundation. FALF TV. Gbogbo ẹ̀tọ́ wà ní ìpamọ́.",
+      ],
+    ],
+  ];
+
+  var MAP = {};
+  ROWS.forEach(function (row) {
+    MAP[norm(row[0])] = row;
+  });
+
+  function norm(s) {
+    return String(s).replace(/\s+/g, " ").trim();
+  }
+
+  /** The phrase in `lang`, keeping the text's own leading and trailing spaces; null when unknown. */
+  function lookup(text, lang) {
+    var i = CODES.indexOf(lang);
+    if (i < 0 || text == null) return null;
+    var key = norm(text);
+    if (!key) return null;
+    var out = null;
+    var row = MAP[key];
+    if (row && row[i + 1]) out = row[i + 1];
+    else {
+      for (var p = 0; p < PATTERNS.length && out == null; p++) {
+        if (PATTERNS[p][0].test(key)) out = key.replace(PATTERNS[p][0], PATTERNS[p][1][i]);
+      }
+    }
+    if (out == null) return null;
+    var lead = /^\s*/.exec(text)[0];
+    var trail = /\s*$/.exec(text)[0];
+    return lead + out + trail;
+  }
+
+  function langInfo(code) {
+    for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === code) return LANGS[i];
+    return null;
+  }
+
+  var api = {
+    languages: LANGS.map(function (l) {
+      return { code: l.code, name: l.name, listen: Boolean(l.listen) };
+    }),
+    rows: ROWS,
+    lookup: lookup,
+    get: function () {
+      return current;
+    },
+    set: function (code) {
+      setLang(code, true);
+    },
+  };
+  w.FalfTvLanguages = api;
+
+  var doc = w.document;
+  if (!doc || !doc.documentElement) return; // loaded for its data only
+
+  /* -------------------------------------------------------------- config */
+
+  var script = doc.currentScript;
+  function attr(name) {
+    var v = script && script.getAttribute(name);
+    return v ? v.trim() : "";
+  }
+  var base = attr("data-base");
+  if (!base) {
+    base = "https://neolinguameet.com";
+    try {
+      var src = script && script.src ? new URL(script.src) : null;
+      if (src && /(^|\.)(neolinguameet\.com|neoconference\.app|localhost)$/.test(src.hostname)) base = src.origin;
+    } catch (_e) {
+      /* keep the default */
+    }
+  }
+  base = base.replace(/\/+$/, "");
+  var room = attr("data-room").replace(/[^a-zA-Z0-9._-]/g, "");
+  var target = attr("data-target");
+
+  var STORE = "falftv:lang";
+  var ATTRS = ["placeholder", "aria-label", "title"];
+  var SKIP = "script,style,noscript,textarea,code,pre,[data-falftv-skip],[contenteditable]";
+  var CHAT = ".chat-messages";
+
+  var current = "en";
+  var originalLang = doc.documentElement.getAttribute("lang") || "en";
+  var originalTitle = doc.title;
+  var texts = typeof WeakMap === "function" ? new WeakMap() : null;
+  var attrsSeen = typeof WeakMap === "function" ? new WeakMap() : null;
+  var dirSet = [];
+  var observer = null;
+  var pending = 0;
+  var ui = null;
+
+  /* --------------------------------------------------------- translating */
+
+  function skipped(el) {
+    if (!el || !el.closest) return true;
+    if (el.closest(SKIP)) return true;
+    // People's chat messages stay as written; the chat's own notices do not.
+    var chat = el.closest(CHAT);
+    return Boolean(chat && !el.closest(".system-message"));
+  }
+
+  function textNode(node) {
+    var cur = node.nodeValue;
+    var rec = texts.get(node);
+    // The page wrote new words since: those are the original now.
+    if (!rec || cur !== rec.shown) rec = { orig: cur, shown: cur };
+    var out = current === "en" ? null : lookup(rec.orig, current);
+    var next = out == null ? rec.orig : out;
+    if (next !== cur) node.nodeValue = next;
+    rec.shown = next;
+    texts.set(node, rec);
+    var el = node.parentNode;
+    if (out != null && langInfo(current).dir === "rtl" && el && !el.hasAttribute("dir")) {
+      el.setAttribute("dir", "auto");
+      dirSet.push(el);
+    }
+  }
+
+  function element(el) {
+    var seen = attrsSeen.get(el) || {};
+    for (var i = 0; i < ATTRS.length; i++) {
+      var name = ATTRS[i];
+      if (!el.hasAttribute(name)) continue;
+      var cur = el.getAttribute(name);
+      var rec = seen[name];
+      if (!rec || cur !== rec.shown) rec = { orig: cur, shown: cur };
+      var out = current === "en" ? null : lookup(rec.orig, current);
+      var next = out == null ? rec.orig : out;
+      if (next !== cur) el.setAttribute(name, next);
+      rec.shown = next;
+      seen[name] = rec;
+    }
+    attrsSeen.set(el, seen);
+  }
+
+  function pass() {
+    pending = 0;
+    if (!doc.body || !texts) return;
+    if (observer) observer.disconnect();
+    try {
+      var walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
+      var node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue || !/\S/.test(node.nodeValue)) continue;
+        if (skipped(node.parentNode)) continue;
+        textNode(node);
+      }
+      var els = doc.body.querySelectorAll("[placeholder],[aria-label],[title]");
+      for (var i = 0; i < els.length; i++) if (!skipped(els[i])) element(els[i]);
+      if (current === "en") {
+        while (dirSet.length) dirSet.pop().removeAttribute("dir");
+      }
+      var m = /^(.*\S)\s*\|\s*FALF TV$/.exec(originalTitle);
+      var titled = m && current !== "en" ? lookup(m[1], current) : null;
+      doc.title = titled ? titled + " | FALF TV" : originalTitle;
+      doc.documentElement.setAttribute("lang", current === "en" ? originalLang : current);
+    } finally {
+      if (observer) {
+        observer.observe(doc.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ATTRS,
+        });
+      }
+    }
+  }
+
+  function schedule() {
+    if (!pending) pending = setTimeout(pass, 30);
+  }
+
+  /* ---------------------------------------------------------------- menu */
+
+  function css() {
+    if (doc.getElementById("falftv-lang-css")) return;
+    var s = doc.createElement("style");
+    s.id = "falftv-lang-css";
+    s.textContent = [
+      ".falftv-lang{display:inline-flex;align-items:center;gap:10px 14px;flex-wrap:wrap;font-family:var(--font-sans,system-ui,sans-serif);font-size:.875rem;color:#fff;letter-spacing:normal;text-transform:none}",
+      ".falftv-lang label{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--on-dark-muted,#bcaed0)}",
+      ".falftv-lang svg{width:18px;height:18px;flex:none}",
+      ".falftv-lang select{appearance:auto;font:inherit;font-weight:600;color:#fff;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.28);border-radius:var(--r,8px);padding:6px 10px;min-height:36px;cursor:pointer}",
+      ".falftv-lang select:focus-visible,.falftv-lang a:focus-visible{outline:2px solid var(--gold-bright,#f4b63f);outline-offset:2px}",
+      ".falftv-lang option{color:#1f1430;background:#fff}",
+      ".falftv-lang a{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 14px;border-radius:var(--r,8px);background:var(--gold-bright,#f4b63f);color:var(--aubergine,#1d0b31);font-weight:700;text-decoration:none}",
+      ".falftv-lang a:hover{background:var(--gold,#e3a92b)}",
+      ".falftv-lang a[hidden]{display:none}",
+      ".falftv-lang small{display:block;font-weight:500;font-size:.75rem;opacity:.8}",
+      ".falftv-lang--float{position:fixed;left:16px;bottom:16px;z-index:900;padding:8px 12px;border-radius:12px;background:var(--aubergine,#1d0b31);box-shadow:0 10px 30px -12px rgba(0,0,0,.6)}",
+      "@media print{.falftv-lang{display:none!important}}",
+    ].join("\n");
+    (doc.head || doc.documentElement).appendChild(s);
+  }
+
+  var GLOBE =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>';
+  var HEADPHONES =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>';
+
+  function build() {
+    if (ui) return;
+    css();
+    var host = null;
+    try {
+      host = doc.querySelector(target || ".live-status-bar, .vod-status-bar");
+    } catch (_e) {
+      host = null;
+    }
+    var box = doc.createElement("div");
+    box.className = "falftv-lang" + (host ? "" : " falftv-lang--float");
+    box.setAttribute("data-falftv-skip", "");
+
+    var label = doc.createElement("label");
+    label.innerHTML = GLOBE; // fixed markup, no page or user text
+    var labelText = doc.createElement("span");
+    label.appendChild(labelText);
+    var select = doc.createElement("select");
+    select.id = "falftv-lang-select";
+    label.setAttribute("for", select.id);
+    LANGS.forEach(function (l) {
+      var o = doc.createElement("option");
+      o.value = l.code;
+      o.textContent = l.name;
+      o.setAttribute("lang", l.code);
+      if (l.dir) o.setAttribute("dir", l.dir);
+      select.appendChild(o);
+    });
+    select.addEventListener("change", function () {
+      setLang(select.value, true);
+    });
+
+    var listen = doc.createElement("a");
+    listen.target = "_blank";
+    listen.rel = "noopener";
+    listen.hidden = true;
+    listen.innerHTML = HEADPHONES; // fixed markup
+    var listenText = doc.createElement("span");
+    var listenNote = doc.createElement("small");
+    listenText.appendChild(doc.createTextNode(""));
+    var wrap = doc.createElement("span");
+    wrap.appendChild(listenText);
+    wrap.appendChild(listenNote);
+    listen.appendChild(wrap);
+
+    box.appendChild(label);
+    box.appendChild(select);
+    box.appendChild(listen);
+    (host || doc.body).appendChild(box);
+    ui = { box: box, select: select, labelText: labelText, listen: listen, listenText: listenText, listenNote: listenNote };
+  }
+
+  function paintMenu() {
+    if (!ui) return;
+    var words = UI[current] || UI.en;
+    var info = langInfo(current);
+    ui.select.value = current;
+    ui.labelText.textContent = words.language;
+    ui.box.setAttribute("lang", current);
+    ui.box.setAttribute("dir", info.dir || "ltr");
+    var canListen = Boolean(room && info.listen && words.listen);
+    ui.listen.hidden = !canListen;
+    if (canListen) {
+      ui.listen.href = base + "/video/dashboard?room=" + encodeURIComponent(room) + "&lang=" + current;
+      ui.listenText.textContent = words.listen;
+      ui.listenNote.textContent = words.listenNote;
+    } else {
+      ui.listen.removeAttribute("href");
+      ui.listenText.textContent = "";
+      ui.listenNote.textContent = "";
+    }
+  }
+
+  /* --------------------------------------------------------------- state */
+
+  function setLang(code, remember) {
+    var info = langInfo(code);
+    if (!info) return;
+    current = code;
+    if (remember) {
+      try {
+        w.localStorage.setItem(STORE, code);
+      } catch (_e) {
+        /* private mode: this visit only */
+      }
+    }
+    if (code !== "en" && !observer && typeof MutationObserver === "function") {
+      observer = new MutationObserver(schedule);
+    }
+    paintMenu();
+    pass();
+  }
+
+  function initial() {
+    var fromLink = null;
+    try {
+      fromLink = new URLSearchParams(w.location.search).get("lang");
+    } catch (_e) {
+      fromLink = null;
+    }
+    if (fromLink && langInfo(fromLink.toLowerCase())) return fromLink.toLowerCase();
+    try {
+      var saved = w.localStorage.getItem(STORE);
+      if (saved && langInfo(saved)) return saved;
+    } catch (_e) {
+      /* none kept */
+    }
+    return "en";
+  }
+
+  function start() {
+    build();
+    var code = initial();
+    if (code === "en") paintMenu();
+    else setLang(code, false);
+  }
+
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

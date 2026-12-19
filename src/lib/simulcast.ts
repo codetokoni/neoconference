@@ -134,6 +134,24 @@ export function videoChannelForRoom(room = SIMULCAST_MAIN): SimulcastChannel {
 }
 
 /**
+ * The channel a link asks the player to open on (`/video/dashboard?lang=sw`):
+ * a booth, else a More languages caption channel, else null (the floor).
+ * Takes "sw", "SW" or "sw-KE"; English is the floor, so it gives null.
+ */
+export function channelIdForLang(
+  lang: string | null | undefined,
+  booths: SimulcastChannel[],
+  more: SimulcastChannel[],
+): ChannelId | null {
+  const want = (lang ?? "").trim().toLowerCase();
+  if (!want) return null;
+  const pick = (code: string) =>
+    booths.find((c) => !c.video && c.lang === code) ?? more.find((c) => c.lang === code);
+  const found = pick(want) ?? pick(want.split(/[-_]/)[0]);
+  return found ? found.id : null;
+}
+
+/**
  * Build the query string portion of an internal moderator URL.
  * ALWAYS emits `?room=<slug>` — even when the slug matches the
  * SIMULCAST_MAIN default — so every URL across the app carries the

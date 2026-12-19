@@ -10,6 +10,7 @@ import { roomMainTrack } from "@/lib/participantCodes";
 import {
   SIMULCAST_MAIN,
   channelById as channelByIdInList,
+  channelIdForLang,
   channelsForRoom,
   hlsUrl,
   machineChannelsForRoom,
@@ -144,6 +145,14 @@ export interface SimulcastPlayerProps {
    * used.
    */
   sinkId?: string;
+  /**
+   * Open on this language ("sw", "ar"), from a link such as
+   * /video/dashboard?lang=sw (falf.tv's language menu, public/falf-tv):
+   * its booth, else its captions. Waits for the channel to come on air,
+   * and gives way for good once the viewer picks another. Unknown or
+   * English: the floor.
+   */
+  initialLang?: string;
 }
 
 type SinkCapable = { setSinkId?: (id: string) => Promise<void>; sinkId?: string };
@@ -155,6 +164,7 @@ export default function SimulcastPlayer({
   pictureLocked,
   soundOnFirstTap = false,
   sinkId,
+  initialLang,
 }: SimulcastPlayerProps = {}) {
   const sinkIdRef = useRef(sinkId);
   sinkIdRef.current = sinkId;
@@ -180,7 +190,19 @@ export default function SimulcastPlayer({
     [channels, machineChannels],
   );
 
-  const [active, setActive] = useState(videoChannel.id);
+  // The channel a link asked for (initialLang), kept until the viewer picks
+  // one themselves: a booth or captions that are not on air yet are taken
+  // as soon as they are.
+  const wantedId = useMemo(
+    () => channelIdForLang(initialLang, channels, machineChannels),
+    [initialLang, channels, machineChannels],
+  );
+  const wantedRef = useRef<string | null>(wantedId);
+  const [active, setActive] = useState(wantedId ?? videoChannel.id);
+  const pickChannel = useCallback((id: string) => {
+    wantedRef.current = null;
+    setActive(id);
+  }, []);
   // Sound without asking starts unmuted; a browser that refuses it rejects
   // play(), which drops this back to muted until the first tap.
   const [muted, setMuted] = useState(!soundOnFirstTap);
@@ -241,10 +263,12 @@ export default function SimulcastPlayer({
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
 
   // Room prop changing (e.g. via a client-side navigation) resets the
-  // selected channel to that room's Floor English.
+  // selected channel to that room's Floor English (or the language the
+  // link asked for, in that room).
   useEffect(() => {
-    setActive(videoChannel.id);
-  }, [videoChannel.id]);
+    wantedRef.current = wantedId;
+    setActive(wantedId ?? videoChannel.id);
+  }, [videoChannel.id, wantedId]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const videoBoxRef = useRef<HTMLDivElement | null>(null);
@@ -546,10 +570,18 @@ export default function SimulcastPlayer({
     return s;
   }, [serverLive, liveTrackIds, translationEnabled, channels, machineChannels, broadcasterLive, videoChannel.id]);
 
-  /** If the selected booth drops off air, fall back to the floor. */
+  /**
+   * If the selected booth drops off air, fall back to the floor; the
+   * language a link asked for is taken once it is on air.
+   */
   useEffect(() => {
+    const wanted = wantedRef.current;
+    if (!languagesLocked && wanted && live.has(wanted)) {
+      if (active !== wanted) setActive(wanted);
+      return;
+    }
     if (live.size > 0 && !live.has(active)) setActive(videoChannel.id);
-  }, [live, active, videoChannel.id]);
+  }, [live, active, videoChannel.id, languagesLocked]);
 
   /* ---- fall back to HLS if WebRTC never reaches playing ----
      "waiting" means AMS has no stream on the room's group. Usually nothing
@@ -1334,7 +1366,7 @@ export default function SimulcastPlayer({
                 more={machineChannels}
                 live={live}
                 active={active}
-                onSelect={setActive}
+                onSelect={pickChannel}
               />
             </div>
           )}
