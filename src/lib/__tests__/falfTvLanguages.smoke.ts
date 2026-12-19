@@ -4,8 +4,8 @@
 // it makes (/video/dashboard?room=…&lang=…). The script is loaded the way a
 // page without a DOM would load it, for its data only; the page itself is
 // checked in a browser. What this holds:
-// - the seven languages (Africa's five most spoken, French, Portuguese),
-//   each phrase translated into all seven;
+// - the eight languages (Africa's five most spoken, French, Portuguese and
+//   Igbo), each phrase translated into all eight;
 // - a phrase keeps the spaces around it, and unknown words stay as they are;
 // - "Listen in …" is offered exactly for the languages the player can open
 //   on (a booth or captions), so Amharic and Yorùbá, which DeepL does not
@@ -31,17 +31,17 @@ assert.ok(menu, "the script sets window.FalfTvLanguages");
 
 // The languages, in the menu's order.
 // (Joined: arrays made in the sandbox are another realm's.)
-assert.equal(menu.languages.map((l) => l.code).join(","), "en,sw,ar,ha,am,yo,fr,pt");
+assert.equal(menu.languages.map((l) => l.code).join(","), "en,sw,ar,ha,am,yo,ig,fr,pt");
 
-// Every phrase in all seven, once.
+// Every phrase in all eight, once.
 const seen = new Set<string>();
 for (const row of menu.rows) {
-  assert.equal(row.length, 8, `eight columns: ${row[0]}`);
+  assert.equal(row.length, 9, `nine columns: ${row[0]}`);
   for (const cell of row) assert.ok(cell && cell.trim() === cell, `a filled, trimmed cell in "${row[0]}"`);
   const key = row[0].replace(/\s+/g, " ");
   assert.ok(!seen.has(key), `"${row[0]}" appears once`);
   seen.add(key);
-  // At least four of seven differ from the English ("Menu" is Hausa, French and Portuguese too).
+  // At least four of eight differ from the English ("Menu" is Hausa, French and Portuguese too).
   assert.ok(row.slice(1).filter((t) => t !== row[0]).length >= 4, `"${row[0]}" is translated`);
 }
 assert.ok(menu.rows.length >= 60, `the page's phrases are there (${menu.rows.length})`);
@@ -53,7 +53,9 @@ assert.equal(menu.lookup("Live   TV", "yo"), "Tẹlifíṣọ̀n Láàyè", "inn
 assert.equal(menu.lookup("Sign in", "en"), null, "English is the page itself");
 assert.equal(menu.lookup("Sign in", "fr"), "Se connecter");
 assert.equal(menu.lookup("Sign in", "pt"), "Entrar");
-assert.equal(menu.lookup("Sign in", "es"), null, "not one of the seven");
+assert.equal(menu.lookup("Sign in", "ig"), "Banye");
+assert.equal(menu.lookup("Live now", "ig"), "Ndụ ugbu a");
+assert.equal(menu.lookup("Sign in", "es"), null, "not one of the eight");
 assert.equal(menu.lookup("Grace Okafor: hello all", "sw"), null, "unknown words stay");
 assert.equal(menu.lookup("   ", "sw"), null);
 const year = menu.lookup("© 2027 Future Africa Leaders Foundation. FALF TV. All rights reserved.", "am");
@@ -61,6 +63,10 @@ assert.ok(year && year.startsWith("© 2027 ") && year.includes("የተጠበቀ"
 assert.equal(
   menu.lookup("© 2026 Future Africa Leaders Foundation. FALF TV. All rights reserved.", "pt"),
   "© 2026 Future Africa Leaders Foundation. FALF TV. Todos os direitos reservados.",
+);
+assert.equal(
+  menu.lookup("© 2026 Future Africa Leaders Foundation. FALF TV. All rights reserved.", "ig"),
+  "© 2026 Future Africa Leaders Foundation. FALF TV. Ikike niile echekwara.",
 );
 
 // "Listen in …" only where the player opens on that language.
@@ -81,9 +87,10 @@ assert.equal(channelIdForLang("pt", booths, more), "fala2026-a-pt", "Portuguese:
 assert.equal(channelIdForLang("sw", booths, more), "fala2026-t-sw", "Kiswahili: captions");
 assert.equal(channelIdForLang("SW", booths, more), "fala2026-t-sw");
 assert.equal(channelIdForLang("ha-NG", booths, more), "fala2026-t-ha", "a region falls back to the language");
+assert.equal(channelIdForLang("ig", booths, more), "fala2026-t-ig", "Igbo: captions");
 assert.equal(channelIdForLang("en", booths, more), null, "English is the floor");
 assert.equal(channelIdForLang("", booths, more), null);
 assert.equal(channelIdForLang(undefined, booths, more), null);
 assert.equal(channelIdForLang("xx", booths, more), null);
 
-console.log(`falfTvLanguages: ${menu.rows.length} phrases in 7 languages; Listen for ${menu.languages.filter((l) => l.listen).map((l) => l.code).join(", ")}`);
+console.log(`falfTvLanguages: ${menu.rows.length} phrases in 8 languages; Listen for ${menu.languages.filter((l) => l.listen).map((l) => l.code).join(", ")}`);

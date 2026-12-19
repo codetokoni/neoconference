@@ -1,4 +1,4 @@
-# falf.tv in seven languages
+# falf.tv in eight languages
 
 `public/falf-tv/languages.js` is a drop-in script for FALF TV's website
 (https://www.falf.tv, a PHP site we do not host or change). It adds a
@@ -6,7 +6,8 @@ language menu beside English with:
 
 - **Kiswahili, العربية (Arabic), Hausa, አማርኛ (Amharic) and Yorùbá**, the five
   most-spoken languages in Africa;
-- **Français and Português**, asked for by FALF.
+- **Français and Português**, asked for by FALF;
+- **Igbo**, added on 19 Dec 2026 for FALF's Nigerian viewers.
 
 Once this is merged and deployed, it is served at
 `https://neolinguameet.com/falf-tv/languages.js`.
@@ -23,7 +24,7 @@ Once this is merged and deployed, it is served at
   NeoLinguaMeet player for that room on the chosen language, in a new tab
   (`https://neolinguameet.com/video/dashboard?room=fala2026&lang=fr`):
   - Français, Português, Arabic: the human interpreters' booths;
-  - Kiswahili, Hausa: live captions, read aloud by the browser.
+  - Kiswahili, Hausa, Igbo: live captions, read aloud by the browser.
 
   Amharic and Yorùbá get no Listen button: the translation service (DeepL)
   does not translate into them, so the player could only play the English
@@ -95,7 +96,8 @@ column in `ROWS`. Oromo is a close sixth.
 
 Each phrase is one row of `ROWS` in `languages.js`: the English exactly as
 the page shows it, then Kiswahili, Arabic, Hausa, Amharic, Yorùbá, French,
-Portuguese. The translations were written on 19 Dec 2026 and have not yet
+Portuguese, Igbo (the columns' order; the menu lists Igbo after Yorùbá). The
+translations were written on 19 Dec 2026 and have not yet
 been read by a native speaker of each language; corrections are one-line
 edits. A phrase the page adds later shows in English until a row is added
-for it. `npm run test:smoke -- falfTv` checks every row has all seven.
+for it. `npm run test:smoke -- falfTv` checks every row has all eight.
