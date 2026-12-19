@@ -19,9 +19,12 @@ export const metadata: Metadata = {
 export default async function VideoDashboardPage({
   searchParams,
 }: {
-  searchParams?: { room?: string };
+  searchParams?: { room?: string; lang?: string };
 }) {
   const room = (searchParams?.room ?? SIMULCAST_MAIN).replace(/[^a-zA-Z0-9._-]/g, "");
+  // ?lang=sw opens the player on that language (falf.tv's language menu).
+  const lang =
+    typeof searchParams?.lang === "string" ? searchParams.lang.replace(/[^a-zA-Z_-]/g, "").slice(0, 12) : undefined;
   const record = await getRoom(room);
   const title = record?.name ?? `${BRAND.name}`;
 
@@ -37,7 +40,7 @@ export default async function VideoDashboardPage({
         </p>
       </header>
 
-      <SimulcastPlayer room={room} />
+      <SimulcastPlayer room={room} initialLang={lang} />
     </main>
   );
 }
