@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/roles";
 import { getRoom } from "@/lib/rooms";
 import { roomLink, SIMULCAST_MAIN } from "@/lib/simulcast";
 import { isVideoRoomAdmin } from "@/lib/videoAdmin";
+import { studioKey } from "@/lib/studioKey";
 import { BRAND } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export default async function VideoRoomPage({
         </p>
       </header>
 
-      <RoomHub room={room} />
+      <RoomHub room={room} studioKey={studioKey(room) ?? undefined} />
     </main>
   );
 }

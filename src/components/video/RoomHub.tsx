@@ -63,9 +63,12 @@ interface QueueMeta {
 export default function RoomHub({
   room,
   role = "admin",
+  studioKey,
 }: {
   room: string;
   role?: RoomHubRole;
+  /** The room's Studio key, given only by the admin page (server-side). */
+  studioKey?: string;
 }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [queues, setQueues] = useState<QueueMeta[]>([]);
@@ -88,12 +91,13 @@ export default function RoomHub({
     const q = roomLink(room);
     setJoinUrl(`${origin}/video/join${q}`);
     setStreamingUrl(`${origin}/video/dashboard${q}`);
-    setStudioUrl(`${origin}/video/studio${q}`);
+    // The Studio needs its key (studioKey.ts) to open.
+    setStudioUrl(`${origin}/video/studio${roomLink(room, { key: studioKey })}`);
     // Moderator URL is the sanitised handout — /video/room/moderate, not
     // this /video/room admin URL. Admins hand it out; nobody sees the
     // admin URL unless they know it.
     setModeratorUrl(`${origin}/video/room/moderate${q}`);
-  }, [room]);
+  }, [room, studioKey]);
 
   const load = useCallback(async () => {
     try {
@@ -196,8 +200,9 @@ export default function RoomHub({
           <Copyable value={studioUrl || "/video/studio"} label="studio link" />
           <p className="text-xs text-white/60">
             Send this to whoever pushes the programme feed. Picks camera or
-            screen, quality preset, or an interpreter booth for audio. Staff
-            login required.
+            screen, quality preset, or an interpreter booth for audio. Its key
+            lets anyone holding it go live, so send it only to the broadcaster
+            and interpreters, never to participants.
           </p>
         </div>
         <div className="flex flex-col gap-2">

@@ -37,18 +37,15 @@ test.describe("public pages", () => {
     await expect(page.locator("video").first()).toBeAttached();
   });
 
-  test("/video/studio?room=neoconf is public and mounts the studio console", async ({ page }) => {
-    // Studio was made intentionally auth-free in PR #171 — this test
-    // is the regression guard for that decision. A future change
-    // that adds an auth gate would fail here and require an explicit
-    // choice, not a silent lockout.
+  test("/video/studio without its key opens no studio console", async ({ page }) => {
+    // Studio needs no account (PR #171) but, since 19 Dec 2026, it does
+    // need the room's key from the admin hub: participants opened the bare
+    // link and pressed Go live on the programme. Without the key the page
+    // loads, says whose page it is, and offers no Go live button.
     const response = await page.goto("/video/studio?room=neoconf");
     expect(response?.status()).toBeLessThan(400);
-    await expect(page.getByRole("heading", { name: /push the feed|studio/i })).toBeVisible();
-    // Studio-specific UI: at least one "Go live" or camera-picker
-    // control should be present.
-    await expect(
-      page.getByRole("button", { name: /go live|start|camera/i }).first(),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /broadcaster/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /go live/i })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /join page/i })).toBeVisible();
   });
 });
