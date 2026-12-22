@@ -130,7 +130,8 @@ class _DeviceSessionsScreenState extends ConsumerState<DeviceSessionsScreen> {
                 subtitle: Text(
                   _multi == true
                       ? 'This account can stay signed in on several devices at once.'
-                      : 'Off: signing in on another device signs this account out everywhere else.',
+                      : 'Off: signing in on another device signs this account out everywhere else. '
+                          'The app and the browser on your phone can both stay signed in.',
                   style: TextStyle(fontSize: 12, color: p.textMuted),
                 ),
                 value: _multi ?? false,

@@ -108,5 +108,11 @@ flutter {
 }
 
 dependencies {
+    // Records crashes inside native code (WebRTC) too. The Flutter plugin
+    // brings only the Java half, so the app closing while joining a meeting
+    // (third_party/flutter_webrtc/LOCAL_CHANGES.md) showed as no crash at all.
+    // Same Firebase version as the plugins.
+    implementation(platform("com.google.firebase:firebase-bom:${rootProject.project(":firebase_core").property("FirebaseSDKVersion")}"))
+    implementation("com.google.firebase:firebase-crashlytics-ndk")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
