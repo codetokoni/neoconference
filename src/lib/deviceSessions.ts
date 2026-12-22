@@ -4,6 +4,10 @@
 // the account out everywhere else, unless the person turned on "Allow login
 // on multiple devices" (Settings → Security → Device sessions).
 //
+// The app and a browser on the same kind of phone count as one device
+// (owner, 2026-12-22): a meeting link that opened in the phone's browser and
+// was signed in to there used to sign the app out. See isSamePhone.
+//
 // The unit is a Clerk session: the website and the app both sign in to
 // Clerk, so one rule covers both, and revoking a Clerk session is what
 // actually ends a device. Middleware sees every signed-in request; the first
@@ -107,6 +111,30 @@ export function deviceLabel(ua: string | null | undefined): string {
             ? 'Safari'
             : 'Browser';
   return os ? `${browser} on ${os}` : browser;
+}
+
+/**
+ * Which half of a phone a label is: our app, or a browser. Null for a
+ * computer, and for anything we cannot tell. The app without a system named
+ * is an old Android build: there has never been one anywhere else.
+ */
+function phoneSide(label: string | undefined): { app: boolean; os: string } | null {
+  if (!label) return null;
+  const app = /^NeoLinguaMeet app\b/.test(label);
+  const os = / on (Android|iPhone)$/.exec(label)?.[1] ?? (app && !label.includes(' on ') ? 'Android' : null);
+  return os ? { app, os } : null;
+}
+
+/**
+ * True when two sessions can be the app and the browser of one phone. That is
+ * as close as we can tell: two browsers, two apps, or a phone and a computer
+ * are two devices. The internet address is no help — it changes between
+ * mobile data and Wi-Fi.
+ */
+export function isSamePhone(a: string | undefined, b: string | undefined): boolean {
+  const x = phoneSide(a);
+  const y = phoneSide(b);
+  return Boolean(x && y && x.os === y.os && x.app !== y.app);
 }
 
 /* ------------------------------------------------------------------ */
@@ -249,15 +277,18 @@ export async function checkDevice(
  * The first request of a session: record it and, unless this account allows
  * several devices, sign out the sessions signed in before it. Only older
  * ones — two devices signing in at the same moment must not end each other.
+ * The other half of this phone (isSamePhone) stays: the newest one only, so
+ * an account is never on more than one app and one browser.
  */
 async function claim(
   userId: string,
   sessionId: string,
   request: { userAgent: string | null; ip: string | null },
 ): Promise<DeviceCheck> {
+  const label = deviceLabel(request.userAgent);
   const won = await writeSid(
     sessionId,
-    { userId, state: 'active', label: deviceLabel(request.userAgent), ip: request.ip, seenAt: Date.now() },
+    { userId, state: 'active', label, ip: request.ip, seenAt: Date.now() },
     true,
   );
   if (!won) {
@@ -286,7 +317,12 @@ async function claim(
   if (!self || self.createdAt < ONE_DEVICE_SINCE || self.actor) return { status: 'ok' };
   if (await allowsMultipleDevices(userId)) return { status: 'ok' };
 
-  const older = sessions.filter((s) => s.id !== sessionId && !s.actor && s.createdAt <= self.createdAt).map((s) => s.id);
+  const before = sessions
+    .filter((s) => s.id !== sessionId && !s.actor && s.createdAt <= self.createdAt)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const records = await Promise.all(before.map((s) => readSid(s.id).catch(() => null)));
+  const kept = before.find((_, i) => records[i]?.state === 'active' && isSamePhone(label, records[i]?.label));
+  const older = before.filter((s) => s !== kept).map((s) => s.id);
   if (older.length) {
     console.info('[neo:deviceSessions] new sign-in; signing out', older.length, 'other device(s)', { userId });
     await revoke(userId, older, 'other_device');

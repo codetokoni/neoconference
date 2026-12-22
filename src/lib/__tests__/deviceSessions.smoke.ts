@@ -37,9 +37,10 @@ g.__users = {
   user_ada: { emails: ["ada@example.com"] },
   user_bo: { emails: ["bo@example.com"] },
   user_cy: { emails: ["cy@example.com"] },
+  user_di: { emails: ["di@example.com"] },
   user_host: { emails: ["host@example.com"] },
 };
-g.__clerkSessions = { user_ada: [], user_bo: [], user_cy: [] };
+g.__clerkSessions = { user_ada: [], user_bo: [], user_cy: [], user_di: [] };
 
 const realNow = Date.now.bind(Date);
 let skew = 0;
@@ -69,6 +70,9 @@ type J = Record<string, any>;
 
 const CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
 const APP = "Dart/3.8 (dart:io)";
+/** What the app sends on its API calls (mobile/lib/src/core/api_client.dart). */
+const APP_ANDROID = "NeoLinguaMeet (android)";
+const CHROME_ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36";
 const SAFARI_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 const OTHER = "This device was signed out from your account on another device.";
 const OTHER_DEVICE = "You have been signed out because your account was signed in on another device.";
@@ -303,6 +307,101 @@ async function main() {
     phone = fresh;
   });
 
+  // The app and the browser of one phone are one device (owner, 2026-12-22).
+  let clock = 500;
+  /** A new sign-in for user_di from this browser or app, seen by the server. */
+  const arrive = async (ua: string) => {
+    const sid = signIn("user_di", after(clock++));
+    assert.equal(await visit("user_di", sid, "/api/events", ua), null);
+    return sid;
+  };
+  const only = (...sids: string[]) =>
+    assert.deepEqual(g.__clerkSessions.user_di.filter((s) => s.status === "active").map((s) => s.id).sort(), [...sids].sort());
+
+  await t("signing in on the phone's browser leaves the app signed in, and the app leaves the browser", async () => {
+    for (const app of [APP_ANDROID, APP]) {
+      const a = await arrive(app);
+      const b = await arrive(CHROME_ANDROID);
+      only(a, b);
+      tick();
+      assert.equal(await visit("user_di", a, "/api/events", app), null, "the app is not refused");
+      assert.deepEqual(await reason(a), { reason: null, message: null });
+      const a2 = await arrive(app);
+      only(a2, b);
+      assert.equal((await reason(a)).reason, "other_device", "a second app is a second phone");
+    }
+  });
+
+  await t("never more than one app and one browser: a second browser signs the first out, the app stays", async () => {
+    const a = await arrive(APP_ANDROID);
+    const b1 = await arrive(CHROME_ANDROID);
+    const b2 = await arrive(CHROME_ANDROID);
+    only(a, b2);
+    assert.equal((await reason(b1)).reason, "other_device");
+    // Two browsers can only be there together from "multiple devices": the newest is the one kept.
+    await devices("user_di", b2, { action: "multi", on: true });
+    const b3 = await arrive(CHROME_ANDROID);
+    const { kv } = await import("../kv");
+    await kv.del("neo:device-policy:user_di");
+    const a2 = await arrive(APP_ANDROID);
+    only(a2, b3);
+  });
+
+  await t("a computer or another make of phone is another device: it signs out both halves, and each half signs it out", async () => {
+    for (const other of [CHROME_WIN, SAFARI_IPHONE]) {
+      await arrive(APP_ANDROID);
+      await arrive(CHROME_ANDROID);
+      const o = await arrive(other);
+      only(o);
+      const a = await arrive(APP_ANDROID);
+      only(a);
+      const o2 = await arrive(other);
+      only(o2);
+      const b = await arrive(CHROME_ANDROID);
+      only(b);
+    }
+  });
+
+  await t("a session this server never saw, or already signed out, is not kept", async () => {
+    await arrive(CHROME_WIN);
+    signIn("user_di", after(clock++)); // never made a request: nobody knows what it is
+    const a = await arrive(APP_ANDROID);
+    only(a);
+    // Marked signed out here while Clerk still lists it (its revoke failed).
+    await devices("user_di", a, { action: "multi", on: true });
+    const b = await arrive(CHROME_ANDROID);
+    await devices("user_di", b, { action: "sign_out", id: a });
+    g.__clerkSessions.user_di.find((s) => s.id === a)!.status = "active";
+    const { kv } = await import("../kv");
+    await kv.del("neo:device-policy:user_di");
+    const b2 = await arrive(CHROME_ANDROID);
+    only(b2);
+  });
+
+  await t("which labels are one phone", async () => {
+    const app = D.deviceLabel(APP_ANDROID);
+    assert.equal(app, "NeoLinguaMeet app on Android");
+    assert.ok(D.isSamePhone(app, "Chrome on Android"));
+    assert.ok(D.isSamePhone("Firefox on Android", "NeoLinguaMeet app"));
+    assert.ok(D.isSamePhone("NeoLinguaMeet app on iPhone", "Safari on iPhone"));
+    for (const [a, b] of [
+      [app, app],
+      ["Chrome on Android", "Chrome on Android"],
+      ["Chrome on Android", "Firefox on Android"],
+      [app, "Safari on iPhone"],
+      ["NeoLinguaMeet app", "Safari on iPhone"],
+      [app, "Chrome on Windows"],
+      ["NeoLinguaMeet app on Windows", "Chrome on Android"],
+      ["NeoLinguaMeet app on Windows", "Chrome on Windows"],
+      [app, "Unknown device"],
+      [app, "Browser"],
+      [app, undefined],
+    ] as const) {
+      assert.ok(!D.isSamePhone(a, b), `${a} / ${b}`);
+      assert.ok(!D.isSamePhone(b, a), `${b} / ${a}`);
+    }
+  });
+
   // Signed out elsewhere means out of the meeting too (owner, 2026-11-03).
   const { eventStore } = await import("../eventStore");
   const ROOM = "sunday-prayer";
@@ -375,6 +474,21 @@ async function main() {
     const r = await devices("user_cy", cur, { action: "sign_out", id: other });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(g.__lkRemoved, [{ room: ROOM, identity: onOther }]);
+  });
+
+  await t("the phone's browser signing in leaves the app in its meeting; a computer takes it out", async () => {
+    g.__lkRemoved = [];
+    const app = await arrive(APP_ANDROID);
+    await settle();
+    const inApp = await join("user_di", app, "app1");
+    tick(60_000);
+    await arrive(CHROME_ANDROID);
+    await settle();
+    assert.deepEqual(g.__lkRemoved, []);
+    assert.ok(inRoom().includes(inApp));
+    await arrive(CHROME_WIN);
+    await settle();
+    assert.deepEqual(g.__lkRemoved, [{ room: ROOM, identity: inApp }]);
   });
 
   await t("erasing the account removes what was kept about its devices", async () => {
