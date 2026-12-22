@@ -113,3 +113,9 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Our copy has the fix for the app closing while joining a meeting. Why, and
+# when it can go: third_party/flutter_webrtc/LOCAL_CHANGES.md
+dependency_overrides:
+  flutter_webrtc:
+    path: third_party/flutter_webrtc
