@@ -135,6 +135,61 @@ async function main() {
     assert.equal(linkOpensRoom({ state: "ended", endedBy: "room_empty" }, t0), false, "no time recorded");
   });
 
+  // An Android phone opening the short link from WhatsApp: a redirect to the
+  // address the app claims, so Android opens the app without loading a page.
+  const PHONE = {
+    host: "neolinguameet.com", "sec-fetch-dest": "document", "sec-fetch-mode": "navigate", "sec-fetch-site": "none",
+    "user-agent": "Mozilla/5.0 (Linux; Android 14; CPH2599) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  };
+  const open = async (path: string, over: Record<string, string> = {}, base = "https://neolinguameet.com") => {
+    const res = await middleware(new NextRequest(base + path, { headers: { ...PHONE, ...over } }), { waitUntil() {} });
+    const loc = res?.headers.get("location");
+    return loc ? `${res!.status} ${new URL(loc).pathname}${new URL(loc).search}` : null;
+  };
+
+  await t("on an Android phone the short link redirects to the address the app opens", async () => {
+    assert.equal(await open("/fala2026-1n6u"), "302 /room/fala2026-1n6u?event=fala2026-1n6u");
+    assert.equal(await open("/named-link?utm=wa"), "302 /room/room-x?utm=wa&event=named-link");
+    assert.equal(await open("/paid-show"), "302 /e/paid-show");
+    assert.equal(await open("/fala2026-1n6u", { "sec-fetch-site": "cross-site" }), "302 /room/fala2026-1n6u?event=fala2026-1n6u", "from another site");
+  });
+
+  await t("a phone without the app ends on the page: never sent back to the short link", async () => {
+    // /e/<slug> of an open room redirects to /<slug>; going there would loop.
+    for (const slug of ["fala2026-1n6u", "named-link", "emptied-now", "paid-show", "done-meeting"]) {
+      const to = (await open("/" + slug))!.replace("302 ", "");
+      assert.equal(await open(to), null, `${slug}: ${to} is not redirected again`);
+      if (to.startsWith("/e/")) assert.doesNotMatch(await page(slug), /^redirect/, slug);
+    }
+  });
+
+  await t("a browser signed out by the app still opens the app", async () => {
+    const was = g.__who;
+    g.__who = "user_guest";
+    assert.equal(await open("/fala2026-1n6u"), "302 /room/fala2026-1n6u?event=fala2026-1n6u");
+    g.__who = was;
+  });
+
+  await t("everyone else keeps the short link as it was", async () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Version/19.0 Mobile Safari/604.1";
+    const desktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36";
+    assert.equal(await open("/fala2026-1n6u", { "user-agent": iphone }), null, "iPhone");
+    assert.equal(await open("/fala2026-1n6u", { "user-agent": desktop }), null, "computer");
+    assert.equal(await open("/fala2026-1n6u", { "user-agent": PHONE["user-agent"].replace("CPH2599)", "CPH2599; wv)") }), null, "an app's own browser");
+    assert.equal(await open("/fala2026-1n6u", { "sec-fetch-site": "same-origin" }), null, "already using the website");
+    assert.equal(await open("/fala2026-1n6u", { "sec-fetch-dest": "empty", "sec-fetch-site": "same-origin" }), null, "the router's data request");
+    assert.equal(await open("/fala2026-1n6u", { "sec-fetch-dest": "iframe", "sec-fetch-site": "cross-site" }), null, "an iframe");
+    assert.equal(await open("/fala2026-1n6u", { "sec-purpose": "prefetch;prerender" }), null, "a prefetch");
+    assert.equal(await open("/fala2026-1n6u?noapp=1"), null, "the app did not open");
+    assert.equal(await open("/fala2026-1n6u?from=app"), null, "opened by the app");
+  });
+
+  await t("a meeting whose owner keeps phones in the browser stays there", async () => {
+    await make("ev_watch", "testify", { state: "live", browserOnPhones: true });
+    assert.equal(await open("/testify"), null);
+    assert.equal(await short("testify"), "/room/testify?event=testify");
+  });
+
   finished = true;
   console.log(`\n${n} checks passed`);
 }

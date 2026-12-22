@@ -6,6 +6,7 @@ import { RESERVED_SHORT_URL_SLUGS } from '@/lib/reservedSlugs';
 import { linkOpensRoom } from '@/lib/meetingLifecycle';
 import { BRAND, LEGACY_HOSTS, isOwnHost, legacyRedirect } from '@/lib/brand';
 import { platformGate } from '@/lib/platform/gate';
+import { redirectsToApp } from '@/lib/appGate';
 import { SIGNED_OUT_MESSAGE, checkDevice } from '@/lib/deviceSessions';
 import {
   SESSION_COOKIE,
@@ -241,16 +242,19 @@ const SHORT_URL_SLUG_RE = /^\/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\/?$/;
 // seconds. The cache is only there to absorb the multiple middleware
 // hits Next.js makes for a single navigation (prefetch + fetch + RSC
 // subroute prefetches), which fire tens of ms apart.
-type ShortTargetCacheEntry = { target: string; expiresAt: number };
+/** Where a short link goes; `browser`: its owner keeps phones in the browser (browserOnPhones). */
+type ShortTarget = { target: string; browser: boolean };
+type ShortTargetCacheEntry = ShortTarget & { expiresAt: number };
 const shortTargetCache = new Map<string, ShortTargetCacheEntry>();
 const SHORT_TARGET_TTL_MS = 200;
 
-async function resolveShortTarget(slug: string): Promise<string> {
+async function resolveShortTarget(slug: string): Promise<ShortTarget> {
   const roomTarget = '/room/' + slug + '?event=' + slug;
   const now = Date.now();
   const hit = shortTargetCache.get(slug);
-  if (hit && hit.expiresAt > now) return hit.target;
+  if (hit && hit.expiresAt > now) return hit;
   let target = roomTarget;
+  let browser = false;
   try {
     const id = await kv.get<string>('neo:slug:' + slug);
     if (id) {
@@ -262,8 +266,10 @@ async function resolveShortTarget(slug: string): Promise<string> {
         endedBy?: string;
         endedAt?: string;
         tickets?: Array<{ active?: boolean }>;
+        browserOnPhones?: boolean;
       }>('neo:event:' + id);
       if (ev) {
+        browser = ev.browserOnPhones === true;
         const canonicalSlug = ev.slug || slug;
         const room = ev.livekitRoom || canonicalSlug;
         // Into the room when it can be joined: always for a permanent
@@ -283,16 +289,19 @@ async function resolveShortTarget(slug: string): Promise<string> {
     // own orphan-adoption / 404 handling takes over instead of surfacing
     // a raw infra error to the browser.
   }
-  shortTargetCache.set(slug, { target, expiresAt: now + SHORT_TARGET_TTL_MS });
-  return target;
+  const entry = { target, browser, expiresAt: now + SHORT_TARGET_TTL_MS };
+  shortTargetCache.set(slug, entry);
+  return entry;
 }
 
-async function maybeRewriteShortMeetingUrl(req: NextRequest): Promise<NextResponse | null> {
-  const match = req.nextUrl.pathname.match(SHORT_URL_SLUG_RE);
-  if (!match) return null;
-  const slug = match[1];
-  if (RESERVED_SHORT_URL_SLUGS.has(slug)) return null;
-  const target = await resolveShortTarget(slug);
+/** The meeting a short link names, or null for any other page. */
+function shortSlug(req: NextRequest): string | null {
+  const slug = req.nextUrl.pathname.match(SHORT_URL_SLUG_RE)?.[1];
+  return slug && !RESERVED_SHORT_URL_SLUGS.has(slug) ? slug : null;
+}
+
+/** The incoming address moved to `target`, keeping its query. */
+function shortTargetUrl(req: NextRequest, target: string): URL {
   const [targetPath, targetQuery] = target.split('?');
   const url = req.nextUrl.clone();
   url.pathname = targetPath;
@@ -303,7 +312,32 @@ async function maybeRewriteShortMeetingUrl(req: NextRequest): Promise<NextRespon
       if (!url.searchParams.has(k)) url.searchParams.set(k, v);
     }
   }
-  return NextResponse.rewrite(url);
+  return url;
+}
+
+async function maybeRewriteShortMeetingUrl(req: NextRequest): Promise<NextResponse | null> {
+  const slug = shortSlug(req);
+  if (!slug) return null;
+  const { target } = await resolveShortTarget(slug);
+  return NextResponse.rewrite(shortTargetUrl(req, target));
+}
+
+/**
+ * A short link opened on an Android phone: a redirect to the meeting's own
+ * address, which Android hands to the app (redirectsToApp says when, and
+ * why). Ahead of Clerk and the one-device check: a browser signed out by
+ * the app went to /sign-in instead of the app it was signed out for.
+ * Without the app the phone's browser simply opens that address. To the
+ * resolved address, never /e/<slug> for an open room: that page sends
+ * people back to the short link.
+ */
+async function maybeOpenShortLinkInApp(req: NextRequest): Promise<NextResponse | null> {
+  if (req.method !== 'GET' || !isOwnHost(requestHost(req))) return null;
+  const slug = shortSlug(req);
+  if (!slug || !redirectsToApp(req.nextUrl.pathname, req.nextUrl.search, req.headers)) return null;
+  const { target, browser } = await resolveShortTarget(slug);
+  if (browser) return null;
+  return NextResponse.redirect(shortTargetUrl(req, target), { status: 302, headers: { 'Cache-Control': 'no-store' } });
 }
 
 async function maybeRewriteCustomDomain(req: NextRequest): Promise<NextResponse | null> {
@@ -563,6 +597,8 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
   const stale = staleClerkCookies(req);
   const moved = legacyRedirect(req.nextUrl, req.headers.get('host'));
   if (moved) return forgetCookies(NextResponse.redirect(moved, 308), stale, req);
+  const toApp = await maybeOpenShortLinkInApp(req);
+  if (toApp) return toApp;
   for (const name of stale) req.cookies.delete(name);
   let res = await clerkHandler(req, event);
   if (isZoneEmbed(req)) {

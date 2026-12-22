@@ -12,6 +12,16 @@ import '../core/config.dart';
 /// manifest claims all of them.
 const _ownHosts = {'www.neoconference.app', 'neoconference.app', 'neolinguameet.com', 'www.neolinguameet.com'};
 
+/// The website's own pages: one word after the address that is not a
+/// meeting. The same list as the website's (src/lib/reservedSlugs.ts);
+/// tests/unit/app-gate.spec.ts fails when they differ.
+const _sitePages = {
+  'admin', 'api', 'app', 'dashboard', 'docs', 'e', 'embed', 'explore', 'fonts', //
+  'download', 'groups', 'help', 'i', 'pricing', 'room', 'share', 'support', 'video',
+  'sign-in', 'sign-up', 'sign-out', 'access-blocked',
+  '_next', '_vercel',
+};
+
 /// The meeting a website link is for, or null when it is not a
 /// meeting link this app opens.
 ///
@@ -20,10 +30,21 @@ const _ownHosts = {'www.neoconference.app', 'neoconference.app', 'neolinguameet.
 /// itself, where `event` is the meeting when the LiveKit room name differs
 /// — and `/e/<slug>`, the meeting's page. A replay (`/e/<slug>/replay`) is a
 /// page, not a meeting to join.
+///
+/// Also the short link, `/<slug>`. Android 12 and later never hand it over
+/// (pathAdvancedPattern in the manifest), but older versions do not know
+/// that attribute and give the app every address of the site, so a shared
+/// short link opened the app on Home instead of its meeting.
 String? meetingSlugFromLink(Uri uri) {
   if (uri.scheme != 'https') return null;
   if (!_ownHosts.contains(uri.host)) return null;
   final parts = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (parts.length == 1) {
+    final short = parts.single;
+    // The website's own rule for a short link (src/middleware.ts).
+    final isSlug = RegExp(r'^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$').hasMatch(short);
+    return isSlug && !_sitePages.contains(short) ? short : null;
+  }
   if (parts.length != 2) return null;
   final slug = switch (parts.first) {
     'room' => uri.queryParameters['event']?.trim().isNotEmpty == true
