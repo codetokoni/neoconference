@@ -29,8 +29,9 @@ export default function SettingsPage() {
           <h2 className="text-lg font-medium text-cyan-100">Device sessions</h2>
           <p className="mt-1 text-sm text-zinc-400">
             Your account stays signed in on one device at a time: signing in somewhere new
-            signs out the others, unless you allow several below. If you see a device you
-            don&apos;t recognise, sign it out and change your password.
+            signs out the others, unless you allow several below. The app and the browser on
+            your phone can both stay signed in. If you see a device you don&apos;t recognise,
+            sign it out and change your password.
           </p>
         </div>
 
