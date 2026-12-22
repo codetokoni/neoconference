@@ -15,6 +15,7 @@
 // reason) hold nothing personal. No card data is stored anywhere.
 
 import { kv } from "@/lib/kv";
+import { scanKeys } from "@/lib/ops/util";
 import { forgetUser, readTicket, saveTicket, userEntries, type LedgerEntry } from "@/lib/finance/ledger";
 import { readInvoice, type Invoice } from "@/lib/finance/invoice";
 import { listCheckouts, type CheckoutLog } from "@/lib/finance/checkouts";
@@ -52,7 +53,8 @@ export async function anonymiseFinanceForUser(userId: string, opts: { email?: st
   const mine = await userEntries(userId);
   const tickets = new Set(mine.filter((e) => e.kind === "ticket").map((e) => e.ref));
   if (email) {
-    for (const k of ((await kv.keys("billing:ticket:cs_*")) ?? []) as string[]) {
+    // Every one, however many: a sale left out keeps a deleted person's name.
+    for (const k of (await scanKeys("billing:ticket:cs_*", Infinity)).keys) {
       const t = await readTicket(k.slice("billing:ticket:".length));
       if (t && t.email === email) tickets.add(t.sessionId);
     }

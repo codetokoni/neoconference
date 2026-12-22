@@ -40,6 +40,9 @@ type Stubbed = typeof globalThis & {
   __r2Puts?: Map<string, { type: string; bytes: number }>;
 };
 const g = globalThis as Stubbed;
+// As the live database: KEYS is refused (over 100,000 keys), and SCAN answers a
+// page at a time.
+Object.assign(globalThis, { __kvKeysDisabled: true, __kvScanPage: 25 });
 
 const realNow = Date.now.bind(Date);
 let skew = 0;
@@ -688,6 +691,16 @@ async function main() {
     // And no response other than the one-time ones carried a secret.
     const leaks = transcript.filter((x) => x.includes(SENTINEL));
     assert.equal(leaks.length, 0);
+  });
+
+  await t("keys made before the index existed are all listed, more than one SCAN page of them", async () => {
+    const { kv } = await import("../kv");
+    const { listAllApiKeys } = await import("../platform/apiKeys");
+    await kv.del("apikeys:all", "apikeys:all:backfilled");
+    for (let i = 0; i < 60; i++) {
+      await kv.set(`apikey:meta:old${i}`, { id: `old${i}`, name: `Old ${i}`, maskedKey: "nc_live_...0000", plan: "free", createdAt: i + 1, lastUsedAt: null, revoked: false, ownerUserId: "user_old" });
+    }
+    assert.equal((await listAllApiKeys()).filter((k) => k.ownerUserId === "user_old").length, 60);
   });
 
   console.log(`\n${n} checks passed`);

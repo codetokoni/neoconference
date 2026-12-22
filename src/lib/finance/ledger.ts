@@ -16,6 +16,7 @@
 
 import { clerkClient } from "@clerk/nextjs/server";
 import { kv } from "@/lib/kv";
+import { scanKeys } from "@/lib/ops/util";
 import { readPayment, type PaymentRecord } from "@/lib/paymentsStore";
 import { PAYMENT_INDEX, indexPayment, payId, ticketId } from "@/lib/finance/paymentIndex";
 import { addTo, fromMinor, normCurrency, round, type ByCurrency } from "@/lib/finance/money";
@@ -456,8 +457,8 @@ export async function backfillIndex(
   listStripeSessions?: () => Promise<StripeSessionLike[]>,
 ): Promise<BackfillResult> {
   const refs = new Set<string>();
-  for (const k of ((await kv.keys("billing:payment:*")) ?? []) as string[]) refs.add(k.slice("billing:payment:".length));
-  for (const k of ((await kv.keys("billing:payments:*")) ?? []) as string[]) {
+  for (const k of (await scanKeys("billing:payment:*", Infinity)).keys) refs.add(k.slice("billing:payment:".length));
+  for (const k of (await scanKeys("billing:payments:*", Infinity)).keys) {
     for (const r of ((await kv.lrange(k, 0, -1)) ?? []) as unknown[]) if (typeof r === "string") refs.add(r);
   }
   let planPayments = 0;

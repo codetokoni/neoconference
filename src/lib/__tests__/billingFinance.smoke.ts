@@ -33,6 +33,9 @@ type Stubbed = typeof globalThis & {
   __kvStore: Map<string, unknown>;
 };
 const g = globalThis as Stubbed;
+// As the live database: KEYS is refused (over 100,000 keys), and SCAN answers a
+// page at a time.
+Object.assign(globalThis, { __kvKeysDisabled: true, __kvScanPage: 25 });
 g.__users = {
   user_owner: { emails: ["owner@example.com"], first: "Owner" },
   user_billing: { emails: ["billing@example.com"] },
@@ -681,6 +684,13 @@ async function main() {
     // A guest purchase made with the address while signed out.
     await stripeEvent("checkout.session.completed", { ...sale, id: "cs_guest_1", payment_intent: "pi_guest_1", customer_email: "guest2@example.com", metadata: { eventId: "ev_paid", eventSlug: "gala", tierId: "vip" } });
     assert.equal((await gov.anonymiseFinanceForUser("nobody", { email: "guest2@example.com" })).records, 1);
+  });
+
+  await t("the backfill finds payment records no person's list names, more than one SCAN page of them", async () => {
+    const { backfillIndex } = await import("../finance/ledger");
+    const before = (await backfillIndex()).indexSize;
+    for (let i = 0; i < 60; i++) await kv.set(`billing:payment:LOOSE${i}`, legacy(`LOOSE${i}`, "buyer2", T0 - 50 * DAY - i, 10));
+    assert.equal((await backfillIndex()).indexSize, before + 60);
   });
 
   await t("every change in this file is in the audit log, unbroken", async () => {
