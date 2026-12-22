@@ -43,4 +43,11 @@ void main() {
     expect(java('MethodCallHandlerImpl'), contains('new SafePeerConnectionObserver(observer)'));
     expect(java('SafePeerConnectionObserver'), contains('catch (Throwable'));
   });
+
+  test('a crash inside native code is reported', () {
+    expect(
+      File('android/app/build.gradle.kts').readAsStringSync(),
+      contains('implementation("com.google.firebase:firebase-crashlytics-ndk")'),
+    );
+  });
 }
