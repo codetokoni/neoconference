@@ -42,6 +42,9 @@ import { BRAND } from "@/lib/brand";
 // 1.2.9 2026-11-03 (says why it was signed out, Device sessions; 1.2.8
 // earlier that day, invites carry the app download link; 1.2.7 2026-10-20;
 // 1.2.6, the NeoLinguaMeet rename, 2026-10-19).
+// 1.2.28 live on the LoveWorld AppStore, 2026-12-22: the app no longer closes
+// while joining a busy meeting (#773), and short links open it on Android 11
+// and older.
 // 1.2.27 live on the LoveWorld AppStore, 2026-12-15: each join reports what
 // it saw (/api/app/join-report), and caught errors are no longer "crashes".
 // 1.2.26 live on the LoveWorld AppStore, 2026-12-10: a shared screen gets the
@@ -57,7 +60,7 @@ import { BRAND } from "@/lib/brand";
 // 1.2.21 live on the LoveWorld AppStore, 2026-11-23: Change my name in the
 // meeting, and the church or group picked on joining (1.2.20 earlier that
 // day: big-meeting receiving, and Meeting full when LiveKit refuses a join).
-export const LATEST_APP_VERSION = "1.2.27";
+export const LATEST_APP_VERSION = "1.2.28";
 // Raised by the owner on 2026-11-21 from 1.2.4 to 1.2.16, the day it went
 // live, so every app join confirms a full name for attendance (#677). Apps
 // below it are refused with app_update_required; APP_MIN_VERSION in Vercel
