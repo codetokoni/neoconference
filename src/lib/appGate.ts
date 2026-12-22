@@ -136,6 +136,31 @@ export function shouldAutoOpen(input: { triedThisTab: boolean; search: string; u
 }
 
 /**
+ * Whether a short link (/<slug>) an Android phone just opened is answered
+ * with a redirect to the meeting's full address, which the app claims, so
+ * the phone opens the app without loading any page.
+ *
+ * The page's own attempt (AndroidAppGate) runs only once the page, its
+ * scripts and the sign-in library have loaded, and on a slow phone Chrome
+ * by then no longer lets the page open an app: the link ended on the
+ * website's sign-in, and signing in there signed the app out (one device
+ * per account) (reported 22 Dec 2026). A redirect is followed at once.
+ *
+ * Only for a link opened from outside the site: someone moving around the
+ * website in a tab (same-origin) chose to be there. Not in an app's own
+ * browser, which cannot open the app, nor for a page that is not the tab's
+ * own (an iframe, a prefetch, the router's data requests).
+ */
+export function redirectsToApp(pathname: string, search: string, headers: { get(name: string): string | null }): boolean {
+  const ua = headers.get("user-agent");
+  if (!isAndroid(ua) || isWebView(ua)) return false;
+  if (gateExempt(pathname, search) || new URLSearchParams(search).has(NO_APP_PARAM)) return false;
+  if (headers.get("sec-fetch-dest") !== "document") return false;
+  if (headers.get("sec-fetch-site") === "same-origin") return false;
+  return !/prefetch/i.test(headers.get("sec-purpose") || headers.get("purpose") || "");
+}
+
+/**
  * A page to come back to after a failed attempt: this same page, marked so
  * it is not tried again. Never the store: people who had the app were
  * taken to the store every time a link did not open it.

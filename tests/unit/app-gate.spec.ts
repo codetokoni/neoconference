@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
+import { RESERVED_SHORT_URL_SLUGS } from "../../src/lib/reservedSlugs";
 import { appOpenUrl, backToPage, gateExempt, isAndroid, meetingSlugFromPath, noAppFallback, shouldAutoOpen } from "../../src/lib/appGate";
 
 /**
@@ -43,6 +45,13 @@ test("everything else on Android asks for the app", () => {
   expect(gateExempt("/sign-in", "?redirect_url=%2Fdashboard")).toBe(false);
   expect(gateExempt("/sign-in", "?redirect_url=" + encodeURIComponent("https://evil.test/video/join"))).toBe(false);
   expect(gateExempt("/sign-in", "?redirect_url=%2Fvideos")).toBe(false);
+});
+
+test("the app knows the same site pages as the website", () => {
+  // meeting_links.dart opens /<slug> links itself on Android 11 and older.
+  const dart = readFileSync("mobile/lib/src/meetings/meeting_links.dart", "utf8");
+  const list = /const _sitePages = \{([\s\S]*?)\};/.exec(dart)?.[1] ?? "";
+  expect([...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual([...RESERVED_SHORT_URL_SLUGS].sort());
 });
 
 test("a meeting page opens that meeting in the app", () => {

@@ -15,6 +15,18 @@ void main() {
     expect(slug('https://www.neoconference.app/room/rm-123?event=knock-test'), 'knock-test');
   });
 
+  // Android 11 and older hand the app every address of the site.
+  test('the short link people share opens its meeting', () {
+    expect(slug('https://neolinguameet.com/prayingfordku'), 'prayingfordku');
+    expect(slug('https://www.neoconference.app/fala2026-1n6u/'), 'fala2026-1n6u');
+    expect(slug('https://neolinguameet.com/falf?utm_source=x'), 'falf');
+    for (final page in ['pricing', 'sign-in', 'support', 'download', 'explore', '_next']) {
+      expect(slug('https://neolinguameet.com/$page'), isNull, reason: page);
+    }
+    expect(slug('https://neolinguameet.com/robots.txt'), isNull);
+    expect(slug('https://evil.example/falf'), isNull);
+  });
+
   test('pages that are not a meeting to join are left to the browser', () {
     expect(slug('https://www.neoconference.app/e/falf/replay'), isNull);
     expect(slug('https://www.neoconference.app/dashboard'), isNull);
