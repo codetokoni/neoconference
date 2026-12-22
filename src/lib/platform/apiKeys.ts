@@ -15,6 +15,7 @@
 
 import { randomBytes, randomUUID } from "crypto";
 import { kv } from "@/lib/kv";
+import { scanKeys } from "@/lib/ops/util";
 import { hashKey, type ApiKeyRecord, type ApiPlan } from "@/lib/apiAuth";
 
 const ALL = "apikeys:all";
@@ -104,7 +105,7 @@ export async function keyOwner(id: string): Promise<string | null> {
 async function allKeyIds(): Promise<string[]> {
   if (!(await kv.get(BACKFILLED))) {
     // Keys made before the index existed: found once by their meta key.
-    const metaKeys = ((await kv.keys("apikey:meta:*")) ?? []) as string[];
+    const metaKeys = (await scanKeys("apikey:meta:*", Infinity)).keys;
     const ids = metaKeys.map((k) => k.slice("apikey:meta:".length)).filter(Boolean);
     if (ids.length) await kv.sadd(ALL, ...(ids as [string, ...string[]]));
     await kv.set(BACKFILLED, 1);

@@ -56,6 +56,9 @@ g.__users = {
   user_pat: { emails: ["pat@example.com"], first: "Pat" },
   user_held: { emails: ["held@example.com"], first: "Hal" },
 };
+// As the live database: KEYS is refused (over 100,000 keys), and SCAN answers a
+// page at a time.
+Object.assign(globalThis, { __kvKeysDisabled: true, __kvScanPage: 25 });
 g.__clerkSessions = { user_alice: [{ id: "sess_a1", status: "active" }] };
 const iso = (ms: number) => new Date(ms).toISOString();
 g.__objects = [
