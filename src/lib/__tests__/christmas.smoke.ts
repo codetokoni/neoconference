@@ -346,7 +346,8 @@ async function main() {
     onChat = () => new Response("{}", { status: 429 });
     await confirm();
     const who = () => chats.map((h) => /kc-[a-z]\d/.exec(h.to)![0]);
-    for (let i = 0; i < 4; i++) {
+    // A slice starts messages for its first second only: a slow machine needs more of them.
+    for (let i = 0; i < 20 && chats.length < 4; i++) {
       await x.runChristmas(9_500);
       skew += 16_000;
     }
@@ -354,7 +355,7 @@ async function main() {
     assert.ok(who().every((id) => id.startsWith("kc-z")), who().join());
     onChat = () => null;
     chats = [];
-    await x.runChristmas(9_500);
+    for (let i = 0; i < 20 && (await counts()).kingschat.queued; i++) await x.runChristmas(9_500);
     assert.deepEqual(who().slice(0, 2).sort(), ["kc-z1", "kc-z2"]);
     assert.deepEqual([chats.length, new Set(who()).size, mails.length], [5, 5, 3]);
     await x.runChristmas(9_500);

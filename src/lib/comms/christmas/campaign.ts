@@ -640,8 +640,10 @@ async function work(ch: CardChannel, c: Campaign, until: number): Promise<number
       for (const uid of uids) {
         await sleep(Math.max(0, next - Date.now()));
         if (inFlight.size >= pace.atOnce) await Promise.race(inFlight);
-        const rest = Number((await kv.get(k(`rest:${ch}`))) ?? 0) - Date.now();
-        if (rest > 0) await sleep(Math.min(rest, Math.max(0, lastStart - Date.now())));
+        const restUntil = Number((await kv.get(k(`rest:${ch}`))) ?? 0);
+        if (restUntil > Date.now()) await sleep(Math.max(0, Math.min(restUntil, lastStart) - Date.now()));
+        // A timer may fire a moment early: never start while still resting.
+        if (Date.now() < restUntil) break;
         if (Date.now() >= lastStart || !(await sendable(ch, c.run))) break;
         next = Date.now() + pace.everyMs;
         const p: Promise<void> = sendOne(ch, uid, c.run, config, senderKcId)
