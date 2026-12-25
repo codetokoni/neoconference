@@ -40,6 +40,13 @@ const nextConfig = {
           ignoreBuildErrors: false,
     },
     experimental: {
+      // Christmas cards are drawn with a native canvas from files in
+      // assets/christmas (src/lib/comms/christmas/render.ts): neither can be
+      // bundled, so both are shipped with the routes that draw.
+      serverComponentsExternalPackages: ["@napi-rs/canvas"],
+      outputFileTracingIncludes: Object.fromEntries(
+        ["/api/cron/comms", "/api/internal/dispatch", "/api/admin/comms/christmas", "/api/admin/comms/christmas/sample"].map((r) => [r, ["./assets/christmas/**/*"]]),
+      ),
           // Codespaces forwarded host - update if the Codespace is rebuilt
       serverActions: {
               allowedOrigins: [

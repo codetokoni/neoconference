@@ -8,6 +8,7 @@
 // time low - the REST endpoint is trivial.
 
 import { BRAND } from "@/lib/brand";
+import { retryAfterMs } from "@/lib/comms/christmas/core";
 export type SendMailInput = {
   to: string | string[];
   /** Blind copies: one message to many people who should not see each other. */
@@ -18,7 +19,14 @@ export type SendMailInput = {
   from?: string;
   replyTo?: string;
   /** Files to attach, e.g. a calendar invite. Content is the file's text. */
-  attachments?: Array<{ filename: string; content: string; contentType?: string }>;
+  attachments?: Array<{
+    filename: string;
+    /** Text (a calendar file), or bytes (a picture). Encoded here, once. */
+    content: string | Buffer;
+    contentType?: string;
+    /** Shown in the message where the HTML says src="cid:<contentId>". */
+    contentId?: string;
+  }>;
   /** Extra headers, e.g. List-Unsubscribe. */
   headers?: Record<string, string>;
 };
@@ -61,9 +69,25 @@ export function mailFromAddress(): string {
   return (m ? m[1] : from).trim();
 }
 
+/** What Resend answered. `status` null: no answer, so it may or may not have gone. */
+export type MailAnswer = { status: number | null; id?: string; code?: string; message?: string; retryAfter?: number };
+
 export async function sendMail(input: SendMailInput): Promise<SendMailResult> {
+  if (!process.env.RESEND_API_KEY) return { ok: false, error: "mail_not_configured" };
+  const a = await postMail(input);
+  if (a.status === null) return { ok: false, error: a.message || "unknown_error" };
+  if (a.status < 200 || a.status >= 300) return { ok: false, error: a.status === 429 ? "rate_limited" : a.message || "http_" + a.status };
+  return { ok: true, id: a.id || "" };
+}
+
+/**
+ * One email, with Resend's answer as it was. For a sender that must tell "no"
+ * from "no answer". With an idempotency key Resend sends a repeated identical
+ * request only once (24 hours).
+ */
+export async function postMail(input: SendMailInput, opts: { idempotencyKey?: string; timeoutMs?: number } = {}): Promise<MailAnswer> {
   const key = process.env.RESEND_API_KEY;
-  if (!key) return { ok: false, error: "mail_not_configured" };
+  if (!key) throw new Error("mail_not_configured");
   // The platform name and support address set in /admin/settings: the
   // sender's display name, and where replies go unless the caller says.
   const branding = await brandedSender();
@@ -81,8 +105,9 @@ export async function sendMail(input: SendMailInput): Promise<SendMailResult> {
     // Resend takes attachment content base64-encoded.
     body.attachments = input.attachments.map((a) => ({
       filename: a.filename,
-      content: Buffer.from(a.content, "utf8").toString("base64"),
+      content: (typeof a.content === "string" ? Buffer.from(a.content, "utf8") : a.content).toString("base64"),
       ...(a.contentType ? { content_type: a.contentType } : {}),
+      ...(a.contentId ? { content_id: a.contentId } : {}),
     }));
   }
   try {
@@ -91,15 +116,22 @@ export async function sendMail(input: SendMailInput): Promise<SendMailResult> {
       headers: {
         "authorization": "Bearer " + key,
         "content-type": "application/json",
+        ...(opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : {}),
       },
       body: JSON.stringify(body),
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     });
-    const j = (await r.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!r.ok) return { ok: false, error: r.status === 429 ? "rate_limited" : j.message || ("http_" + r.status) };
-    return { ok: true, id: j.id || "" };
+    const j = (await r.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
+    const wait = retryAfterMs(r.headers.get("retry-after"));
+    return {
+      status: r.status,
+      ...(j.id ? { id: j.id } : {}),
+      ...(j.name ? { code: j.name } : {}),
+      ...(j.message ? { message: j.message } : {}),
+      ...(wait !== undefined ? { retryAfter: wait } : {}),
+    };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown_error";
-    return { ok: false, error: msg };
+    return { status: null, message: e instanceof Error ? e.message : "unknown_error" };
   }
 }
 

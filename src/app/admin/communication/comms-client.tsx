@@ -29,6 +29,7 @@ import {
   useUrlFilters,
 } from "../ui";
 import { formatMessage } from "@/lib/comms/format";
+import { ChristmasTab } from "./christmas-tab";
 import { DeliveryTab, PrefsTab, RemindersTab } from "./comms-extra";
 import { BRAND } from "@/lib/brand";
 
@@ -86,6 +87,7 @@ const TABS = [
   { id: "delivery", label: "Email delivery" },
   { id: "reminders", label: "Reminders" },
   { id: "prefs", label: "Preferences" },
+  { id: "christmas", label: "Christmas cards" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 const URL_DEFAULTS = { tab: "compose", send: "", q: "", status: "", failed: "" };
@@ -126,6 +128,8 @@ export default function CommsClient() {
           <DeliveryTab q={f.value.q} failed={f.value.failed === "1"} onFilter={(p) => f.set(p)} />
         ) : tab === "reminders" ? (
           <RemindersTab />
+        ) : tab === "christmas" ? (
+          <ChristmasTab />
         ) : (
           <PrefsTab />
         )}

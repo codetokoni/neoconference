@@ -6,7 +6,7 @@
 // open that meeting in the app. Add a new top-level route here, or the
 // short-link rewrite will shadow it.
 export const RESERVED_SHORT_URL_SLUGS = new Set([
-  'admin', 'api', 'app', 'dashboard', 'docs', 'e', 'embed', 'explore', 'fonts',
+  'admin', 'api', 'app', 'card', 'dashboard', 'docs', 'e', 'embed', 'explore', 'fonts',
   'download', 'groups', 'help', 'i', 'pricing', 'room', 'share', 'support', 'video',
   'sign-in', 'sign-up', 'sign-out', 'access-blocked',
   '_next', '_vercel',

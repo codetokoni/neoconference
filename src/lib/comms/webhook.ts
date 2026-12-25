@@ -14,6 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { kv } from "@/lib/kv";
 import { messageRef, recordDeliveryEvent, markBounced, type DeliveryEventType } from "@/lib/comms/log";
 import { applyDeliveryReport } from "@/lib/comms/sends";
+import { applyChristmasReport } from "@/lib/comms/christmas/campaign";
 import { updatePrefs } from "@/lib/comms/prefs";
 
 const TOLERANCE_S = 5 * 60;
@@ -100,8 +101,9 @@ export async function ingestWebhook(eventId: string, body: string): Promise<{ ap
     eventId,
     type,
     resendId,
-    to,
-    ...(ev.data?.subject ? { subject: ev.data.subject } : {}),
+    // A card's subject has the person's name in it: neither goes in the log.
+    to: ref.christmas ? "Christmas card" : to,
+    ...(ev.data?.subject && !ref.christmas ? { subject: ev.data.subject } : {}),
     ...(reason ? { reason } : {}),
     ...(ref?.template ? { template: ref.template } : {}),
     ...(ref?.sendId ? { sendId: ref.sendId } : {}),
@@ -110,13 +112,14 @@ export async function ingestWebhook(eventId: string, body: string): Promise<{ ap
   if (ref?.sendId && ref.userId && typeof ref.chunk === "number") {
     await applyDeliveryReport({ sendId: ref.sendId, chunk: ref.chunk, userId: ref.userId }, type, reason);
   }
+  if (ref.christmas && ref.userId) await applyChristmasReport(ref.christmas, ref.userId, resendId, type);
   // A permanent bounce: announcements stop trying that address.
   if (type === "bounced" && (!ev.data?.bounce?.type || /permanent|hard/i.test(ev.data.bounce.type))) {
     for (const addr of to.split(", ").filter(Boolean)) await markBounced(addr);
   }
   // Marked as spam: stop the optional email for good.
   if (type === "complained" && ref?.userId) {
-    await updatePrefs(ref.userId, { announcements: { email: false }, product: { email: false }, reminders: { email: false } }, "complaint");
+    await updatePrefs(ref.userId, { announcements: { email: false }, product: { email: false }, reminders: { email: false }, greetings: { email: false } }, "complaint");
   }
   return { applied: true, type };
 }

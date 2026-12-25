@@ -6,6 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { authorizedDispatch } from "@/lib/dispatchAuth";
+import { purgeChristmas } from "@/lib/comms/christmas/campaign";
 import { runCommsDispatch } from "@/lib/comms/sends";
 import { cronRoute } from "@/lib/ops/cron";
 
@@ -17,7 +18,9 @@ async function handle(req: Request) {
   if (!authorizedDispatch(req.headers.get("authorization"), [process.env.CRON_SECRET, process.env.DISPATCH_SECRET])) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return NextResponse.json(await runCommsDispatch(50_000), { headers: { "cache-control": "no-store" } });
+  // Christmas card pictures whose 30 days are over.
+  await purgeChristmas().catch((err) => console.warn("[cron/comms] card purge failed", err instanceof Error ? err.name : ""));
+  return NextResponse.json(await runCommsDispatch(45_000), { headers: { "cache-control": "no-store" } });
 }
 
 // Recorded and locked by the ops job runner (Operations > Jobs); the

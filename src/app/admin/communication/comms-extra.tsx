@@ -330,9 +330,9 @@ export function RemindersTab() {
 /*  A person's preferences                                                     */
 /* -------------------------------------------------------------------------- */
 
-type Prefs = { categories: Record<string, { email: boolean; inApp: boolean; push: boolean }>; updatedAt: number | null; updatedVia: string | null };
+type Prefs = { categories: Record<string, { email: boolean; inApp: boolean; push: boolean; kingschat?: boolean }>; updatedAt: number | null; updatedVia: string | null };
 
-const PREF_LABELS: Record<string, string> = { announcements: "Announcements", product: "Product updates", reminders: "Usage reminders" };
+const PREF_LABELS: Record<string, string> = { announcements: "Announcements", product: "Product updates", reminders: "Usage reminders", greetings: "Greetings" };
 
 export function PrefsTab() {
   const { adminFetch, can } = useAdmin();
@@ -387,22 +387,23 @@ export function PrefsTab() {
                   <th className="py-1 font-normal">Email</th>
                   <th className="py-1 font-normal">In-app</th>
                   <th className="py-1 font-normal">Push</th>
+                  <th className="py-1 font-normal">KingsChat</th>
                 </tr>
               </thead>
               <tbody>
                 {Object.entries(res.prefs.categories).map(([k, v]) => (
                   <tr key={k} className="border-t border-white/5">
                     <td className="py-1 text-zinc-300">{PREF_LABELS[k] ?? k}</td>
-                    {(["email", "inApp", "push"] as const).map((c) => (
+                    {(["email", "inApp", "push", "kingschat"] as const).map((c) => (
                       <td key={c} className="py-1">
-                        <Badge tone={v[c] ? "green" : "red"}>{v[c] ? "on" : "off"}</Badge>
+                        {(k === "greetings" ? c === "email" || c === "kingschat" : c !== "kingschat") ? <Badge tone={v[c] ? "green" : "red"}>{v[c] ? "on" : "off"}</Badge> : <span className="text-zinc-500">–</span>}
                       </td>
                     ))}
                   </tr>
                 ))}
                 <tr className="border-t border-white/5">
                   <td className="py-1 text-zinc-300">Transactional, security and service notices</td>
-                  <td className="py-1 text-xs text-zinc-400" colSpan={3}>
+                  <td className="py-1 text-xs text-zinc-400" colSpan={4}>
                     Always on — cannot be turned off
                   </td>
                 </tr>

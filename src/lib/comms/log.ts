@@ -66,6 +66,8 @@ export interface MessageRef {
   sendId?: string;
   chunk?: number;
   userId?: string;
+  /** A Christmas card (src/lib/comms/christmas): the environment it was sent in. */
+  christmas?: string;
 }
 
 function parse<T>(raw: unknown): T | null {
@@ -110,6 +112,13 @@ export async function markBounced(email: string): Promise<void> {
 
 export async function isBounced(email: string): Promise<boolean> {
   return !!email && (await kv.get(bouncedKey(email))) != null;
+}
+
+/** Which of these addresses have bounced for good. */
+export async function bouncedAmong(emails: string[]): Promise<Set<string>> {
+  if (!emails.length) return new Set();
+  const rows = (await kv.mget(...emails.map(bouncedKey))) as unknown[];
+  return new Set(emails.filter((_, i) => rows[i] != null));
 }
 
 export interface LogQuery {

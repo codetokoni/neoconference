@@ -597,6 +597,17 @@ export const DATA_MAP: DataLocation[] = [
     erasedBy: "comms",
   },
   {
+    id: "kv.christmas",
+    store: "kv",
+    pattern: "neo:xmas:<env>:2026:*, R2 christmas/2026/<random>.jpg",
+    holds: "The Christmas card made for the person, its private link (digest only) and whether it was sent",
+    personal: "The name printed on the card; the account id",
+    exported: false,
+    onDelete: "delete",
+    why: "Card, link and picture deleted; the delivery record keeps a random id so counts stay right (src/lib/comms/christmas/campaign.ts forgetChristmas). Cards expire after 30 days, the rest 60 days after Christmas. Not exported: the person was sent the card itself.",
+    erasedBy: "comms",
+  },
+  {
     id: "kv.subscriptions",
     store: "kv",
     pattern: "neo:sub:<uid>, neo:sub:h:<uid>, neo:subs:users / by_end / ended, neo:coupon:u:<code>",

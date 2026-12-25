@@ -4,7 +4,8 @@
 // and what a "notification history" retention setting trims.
 //
 // forgetCommsUser(uid, emails)
-//   deletes  neo:comms:prefs:<uid>, neo:comms:rem:<uid>:*, neo:comms:bounced:<email>
+//   deletes  their Christmas card, its link and picture (./christmas),
+//            neo:comms:prefs:<uid>, neo:comms:rem:<uid>:*, neo:comms:bounced:<email>
 //   anonymises (keeps the row, drops who it was): their entries in the
 //   transactional log and delivery reports, their place in every send's
 //   recipient blocks, statuses and failure list. Counts stay right; the
@@ -21,6 +22,7 @@
 // on a daily job, which is acceptable for a log.
 
 import { kv } from "@/lib/kv";
+import { forgetChristmas } from "@/lib/comms/christmas/campaign";
 
 const LOG = "neo:comms:log";
 const EVENTS = "neo:comms:events";
@@ -65,6 +67,7 @@ export async function forgetCommsUser(uid: string, emails: string[]): Promise<{ 
   const names = (s: string | undefined) => !!s && [...addrs].some((a) => s.toLowerCase().includes(a));
   let removed = 0;
 
+  removed += await forgetChristmas(uid);
   removed += Number(await kv.del(`neo:comms:prefs:${uid}`));
   for (const k of await scanKeys(`neo:comms:rem:${uid}:*`)) removed += Number(await kv.del(k));
   for (const a of addrs) removed += Number(await kv.del(`neo:comms:bounced:${a}`));
