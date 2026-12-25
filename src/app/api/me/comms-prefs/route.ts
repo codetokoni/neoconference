@@ -1,7 +1,7 @@
 // /api/me/comms-prefs — the signed-in person's notification preferences.
 //
 // GET   { categories, prefs }  the optional categories and their choices
-// PUT   { announcements?: { email?, inApp?, push? }, product?: …, reminders?: … }
+// PUT   { announcements?: { email?, inApp?, push? }, product?: …, reminders?: …, greetings?: { email?, kingschat? } }
 //
 // Transactional and security email (meeting invitations, sign-in notices,
 // receipts) and service notices are not categories here, so they cannot be
@@ -9,7 +9,7 @@
 
 import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
-import { getPrefs, PREF_CATEGORIES, updatePrefs } from "@/lib/comms/prefs";
+import { CATEGORY_CHANNELS, getPrefs, PREF_CATEGORIES, updatePrefs } from "@/lib/comms/prefs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const { userId } = await auth();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return NextResponse.json({ categories: PREF_CATEGORIES, prefs: await getPrefs(userId) }, { headers: { "cache-control": "no-store" } });
+  return NextResponse.json({ categories: PREF_CATEGORIES.map((c) => ({ ...c, ...(CATEGORY_CHANNELS[c.key] ? { channels: CATEGORY_CHANNELS[c.key] } : {}) })), prefs: await getPrefs(userId) }, { headers: { "cache-control": "no-store" } });
 }
 
 export async function PUT(req: Request) {

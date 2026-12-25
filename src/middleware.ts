@@ -124,6 +124,9 @@ const isPublicRoute = createRouteMatcher([
   // token in ?t= is the credential (src/lib/comms/prefs.ts). Resend's
   // delivery reports carry a Svix signature checked in the route.
   '/unsubscribe',
+  // A person's Christmas card. The unguessable token in the path is the key
+  // (src/lib/comms/christmas/cards.ts).
+  '/card/(.*)',
   '/api/comms/unsubscribe',
   '/api/comms/resend-webhook',
   '/i/(.*)',

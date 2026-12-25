@@ -5,15 +5,18 @@
 
 import { useEffect, useState } from "react";
 
-type Channel = "email" | "inApp" | "push";
-type Category = { key: string; label: string; description: string };
-type Prefs = { categories: Record<string, Record<Channel, boolean>> };
+type Channel = "email" | "inApp" | "push" | "kingschat";
+/** `channels`: the ones it can use, when that is not email, in-app and push. */
+type Category = { key: string; label: string; description: string; channels?: Channel[] };
+type Prefs = { categories: Record<string, Partial<Record<Channel, boolean>>> };
 
 const CHANNELS: Array<[Channel, string]> = [
   ["email", "Email"],
   ["inApp", "In the app"],
   ["push", "Push"],
+  ["kingschat", "KingsChat"],
 ];
+const uses = (c: Category, ch: Channel) => (c.channels ? c.channels.includes(ch) : ch !== "kingschat");
 
 export default function NotificationPrefs() {
   const [cats, setCats] = useState<Category[] | null>(null);
@@ -79,14 +82,20 @@ export default function NotificationPrefs() {
               </td>
               {CHANNELS.map(([ch, l]) => (
                 <td key={ch} className="px-3 py-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`${c.label} — ${l}`}
-                    checked={prefs.categories[c.key]?.[ch] ?? true}
-                    disabled={saving === `${c.key}.${ch}`}
-                    onChange={() => flip(c.key, ch)}
-                    className="h-4 w-4 accent-cyan-400"
-                  />
+                  {uses(c, ch) ? (
+                    <input
+                      type="checkbox"
+                      aria-label={`${c.label} — ${l}`}
+                      checked={prefs.categories[c.key]?.[ch] ?? true}
+                      disabled={saving === `${c.key}.${ch}`}
+                      onChange={() => flip(c.key, ch)}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                  ) : (
+                    <span className="text-zinc-600" aria-label={`${c.label}: not sent by ${l}`}>
+                      –
+                    </span>
+                  )}
                 </td>
               ))}
             </tr>
@@ -96,7 +105,7 @@ export default function NotificationPrefs() {
               <span className="text-zinc-100">Your account and meetings</span>
               <span className="block text-xs text-zinc-500">Invitations, changes and cancellations, sign-in and security notices, receipts, service notices.</span>
             </td>
-            <td colSpan={3} className="px-3 py-2 text-xs text-zinc-400">
+            <td colSpan={4} className="px-3 py-2 text-xs text-zinc-400">
               Always on
             </td>
           </tr>

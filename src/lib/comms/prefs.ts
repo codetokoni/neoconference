@@ -9,6 +9,11 @@
 // service notices an administrator marks as such are not in the list, so
 // nothing here can stop them.
 //
+// "Greetings" (a card at Christmas) goes by email and KingsChat only. Until
+// someone sets it, it follows what they already said about announcements:
+// announcements off by email means no greeting by email, and every
+// announcement channel off means none on KingsChat either.
+//
 // Every announcement email carries an unsubscribe link with a signed token
 // (no sign-in needed): HMAC over the user id and category, keyed from
 // COMMS_SIGNING_KEY, else CLERK_SECRET_KEY.
@@ -21,13 +26,17 @@ export const PREF_CATEGORIES = [
   { key: "announcements", label: "Announcements", description: `News about ${BRAND.name}: events, changes to the service, planned maintenance.` },
   { key: "product", label: "Product updates", description: "New features and tips for getting more out of your meetings." },
   { key: "reminders", label: "Usage reminders", description: "When you are close to your plan's meeting or recording allowance." },
+  { key: "greetings", label: "Greetings", description: `An occasional card from ${BRAND.name}, such as at Christmas. Always optional.` },
 ] as const;
 
 export type PrefCategory = (typeof PREF_CATEGORIES)[number]["key"];
 export const PREF_CHANNELS = ["email", "inApp", "push"] as const;
 export type PrefChannel = (typeof PREF_CHANNELS)[number];
 
-export type ChannelPrefs = Record<PrefChannel, boolean>;
+/** `kingschat` is only used by greetings. */
+export type ChannelPrefs = Record<PrefChannel, boolean> & { kingschat?: boolean };
+/** The channels a category can use, where that is not all three. */
+export const CATEGORY_CHANNELS: Partial<Record<PrefCategory, ReadonlyArray<PrefChannel | "kingschat">>> = { greetings: ["email", "kingschat"] };
 export interface Prefs {
   categories: Record<PrefCategory, ChannelPrefs>;
   updatedAt: number | null;
@@ -43,7 +52,7 @@ const key = (uid: string) => `neo:comms:prefs:${uid}`;
 export function defaultPrefs(): Prefs {
   const on: ChannelPrefs = { email: true, inApp: true, push: true };
   return {
-    categories: { announcements: { ...on }, product: { ...on }, reminders: { ...on } },
+    categories: { announcements: { ...on }, product: { ...on }, reminders: { ...on }, greetings: { email: true, inApp: false, push: false, kingschat: true } },
     updatedAt: null,
     updatedVia: null,
   };
@@ -62,10 +71,15 @@ function normalise(raw: unknown): Prefs {
   if (!o || typeof o !== "object") return base;
   const r = o as Partial<Prefs>;
   for (const c of PREF_CATEGORIES) {
+    if (c.key === "greetings") continue;
     const v = r.categories?.[c.key];
     if (!v) continue;
     for (const ch of PREF_CHANNELS) if (typeof v[ch] === "boolean") base.categories[c.key][ch] = v[ch];
   }
+  const greet = r.categories?.greetings;
+  const news = base.categories.announcements;
+  base.categories.greetings.email = typeof greet?.email === "boolean" ? greet.email : news.email;
+  base.categories.greetings.kingschat = typeof greet?.kingschat === "boolean" ? greet.kingschat : news.email || news.inApp || news.push;
   base.updatedAt = typeof r.updatedAt === "number" ? r.updatedAt : null;
   base.updatedVia = r.updatedVia ?? null;
   return base;
@@ -76,23 +90,50 @@ export async function getPrefs(uid: string): Promise<Prefs> {
   return normalise(await kv.get(key(uid)));
 }
 
+/** Many people's choices in one read, in the order asked. */
+export async function getPrefsMany(uids: string[]): Promise<Prefs[]> {
+  if (!uids.length) return [];
+  const rows = (await kv.mget(...uids.map(key))) as unknown[];
+  return uids.map((_, i) => normalise(rows[i]));
+}
+
+/** What someone has said about greetings themselves; nothing if they never have. */
+function ownGreetings(raw: unknown): Partial<ChannelPrefs> {
+  try {
+    const o = (typeof raw === "string" ? JSON.parse(raw) : raw) as Partial<Prefs> | null;
+    return o?.categories?.greetings ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /** Apply a partial change ({ announcements: { email: false } }) and return the result. */
 export async function updatePrefs(uid: string, patch: unknown, via: NonNullable<Prefs["updatedVia"]>): Promise<{ before: Prefs; after: Prefs }> {
-  const before = await getPrefs(uid);
+  const raw = await kv.get(key(uid));
+  const before = normalise(raw);
+  const greet: Partial<ChannelPrefs> = { ...ownGreetings(raw) };
   const after: Prefs = JSON.parse(JSON.stringify(before));
   if (patch && typeof patch === "object") {
     for (const [cat, chans] of Object.entries(patch as Record<string, unknown>)) {
       if (!isPrefCategory(cat) || !chans || typeof chans !== "object") continue;
       for (const ch of PREF_CHANNELS) {
         const v = (chans as Record<string, unknown>)[ch];
-        if (typeof v === "boolean") after.categories[cat][ch] = v;
+        if (typeof v === "boolean" && (CATEGORY_CHANNELS[cat]?.includes(ch) ?? true)) after.categories[cat][ch] = v;
+      }
+      if (cat === "greetings") {
+        const c = chans as Record<string, unknown>;
+        if (typeof c.email === "boolean") greet.email = c.email;
+        if (typeof c.kingschat === "boolean") greet.kingschat = c.kingschat;
       }
     }
   }
   after.updatedAt = Date.now();
   after.updatedVia = via;
-  await kv.set(key(uid), JSON.stringify(after));
-  return { before, after };
+  // Only what they chose about greetings is stored, so the rest keeps
+  // following their choice about announcements.
+  const stored = { ...after, categories: { ...after.categories, greetings: greet } };
+  await kv.set(key(uid), JSON.stringify(stored));
+  return { before, after: normalise(stored) };
 }
 
 /**

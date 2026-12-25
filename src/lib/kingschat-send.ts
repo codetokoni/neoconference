@@ -26,7 +26,10 @@
 // The recipient must also have signed in once, because that is the only
 // way we learn their KingsChat user id.
 
+import { randomBytes } from 'node:crypto';
+import { kv } from '@/lib/kv';
 import { loadKcTokens, saveKcTokens, type KcTokens } from '@/lib/kc-tokens';
+import { retryAfterMs } from '@/lib/comms/christmas/core';
 
 const KC_API = (process.env.KINGSCHAT_API_BASE || 'https://connect.kingsch.at').replace(/\/+$/, '');
 
@@ -96,6 +99,38 @@ async function refreshKcAccessToken(
 }
 
 /**
+ * Refresh once however many senders ask at the same moment. KingsChat may
+ * hand out a new refresh token with each refresh, so two at once could leave
+ * the older one saved. Whoever does not get the lock waits for the winner's
+ * tokens. If the lock itself cannot be reached, refresh as before.
+ */
+async function refreshOnce(clerkUserId: string, tokens: KcTokens): Promise<KcTokens | null> {
+  const lock = `neo:kc:refresh:${clerkUserId}`;
+  const mine = `r${randomBytes(8).toString('hex')}`;
+  for (let i = 0; i < 24; i++) {
+    let got: unknown;
+    try {
+      got = await kv.set(lock, mine, { nx: true, ex: 20 });
+    } catch {
+      return refreshKcAccessToken(clerkUserId, tokens);
+    }
+    if (got === 'OK') {
+      try {
+        const now = await loadKcTokens(clerkUserId);
+        if (now?.accessToken && now.expiresAt - REFRESH_LEAD_MS > Date.now()) return now;
+        return await refreshKcAccessToken(clerkUserId, now ?? tokens);
+      } finally {
+        if ((await kv.get(lock).catch(() => null)) === mine) await kv.del(lock).catch(() => 0);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    const now = await loadKcTokens(clerkUserId);
+    if (now?.accessToken && now.expiresAt - REFRESH_LEAD_MS > Date.now()) return now;
+  }
+  return null;
+}
+
+/**
  * A usable KingsChat access token for an account, refreshing it when near
  * expiry. Also used to read people's KingsChat names (kcNameBackfill.ts).
  */
@@ -107,7 +142,7 @@ export async function senderToken(
 
   if (!tokens.expiresAt || Date.now() >= tokens.expiresAt - REFRESH_LEAD_MS) {
     if (!tokens.refreshToken) return { reason: 'sender_not_linked' };
-    const refreshed = await refreshKcAccessToken(senderClerkId, tokens);
+    const refreshed = await refreshOnce(senderClerkId, tokens);
     if (!refreshed) return { reason: 'refresh_failed' };
     tokens = refreshed;
   }
@@ -164,6 +199,38 @@ export async function sendKcMessage(
   }
 }
 
+/** What KingsChat answered. `status` null: no answer, so it may or may not have gone. */
+export type KcAnswer = { status: number | null; retryAfter?: number } | { notSent: 'sender_not_linked' | 'refresh_failed' };
+
+/**
+ * One text message, with KingsChat's answer as it was, for a sender that must
+ * tell "no" from "no answer". Never logs the message or who it was for.
+ */
+export async function postKcMessage(senderClerkId: string, recipientKcId: string, message: string, timeoutMs = 15_000): Promise<KcAnswer> {
+  const auth = await senderToken(senderClerkId);
+  if ('reason' in auth) return { notSent: auth.reason };
+  try {
+    const r = await fetch(KC_API + '/api/users/' + encodeURIComponent(recipientKcId) + '/new_message', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: 'Bearer ' + auth.token },
+      body: JSON.stringify({ message: { body: { text: { body: message } } } }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const wait = retryAfterMs(r.headers.get('retry-after'));
+    return { status: r.status, ...(wait !== undefined ? { retryAfter: wait } : {}) };
+  } catch {
+    return { status: null };
+  }
+}
+
+/** The KingsChat user id on an account already read from Clerk. */
+export function kcIdOf(u: { publicMetadata?: unknown; externalId?: string | null }): string | null {
+  const id = (u.publicMetadata as { kingschat?: { id?: unknown } } | null | undefined)?.kingschat?.id;
+  if (id) return String(id);
+  return u.externalId?.startsWith('kc:') ? u.externalId.slice(3) : null;
+}
+
 /**
  * The KingsChat user id recorded for a Clerk user when they signed in
  * with KingsChat, or null if they never have.
@@ -173,11 +240,8 @@ export async function kcIdForClerkUser(clerkUserId: string): Promise<string | nu
   try {
     const cc = await clerkClient();
     const u = await cc.users.getUser(clerkUserId);
-    const fromMeta = (u.publicMetadata as { kingschat?: { id?: unknown } })?.kingschat?.id;
-    if (fromMeta) return String(fromMeta);
     // Every KingsChat sign-in also sets externalId to "kc:<id>".
-    if (u.externalId?.startsWith('kc:')) return u.externalId.slice(3);
-    return null;
+    return kcIdOf(u);
   } catch (err) {
     console.warn('[kc-send] could not read KingsChat id for user', err);
     return null;

@@ -21,6 +21,7 @@
     "@livekit/components-react": "^2.9.20",
     "@livekit/components-styles": "^1.2.0",
     "@livekit/track-processors": "^0.7.2",
+    "@napi-rs/canvas": "0.1.100",
     "@upstash/redis": "^1.38.0",
     "@vercel/oidc": "^3.8.9",
     "@vercel/speed-insights": "^1.0.12",

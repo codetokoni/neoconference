@@ -16,7 +16,8 @@ const _ownHosts = {'www.neoconference.app', 'neoconference.app', 'neolinguameet.
 /// meeting. The same list as the website's (src/lib/reservedSlugs.ts);
 /// tests/unit/app-gate.spec.ts fails when they differ.
 const _sitePages = {
-  'admin', 'api', 'app', 'dashboard', 'docs', 'e', 'embed', 'explore', 'fonts', //
+  'admin', 'api', 'app', 'card', 'dashboard', 'docs', 'e', 'embed', 'explore', //
+  'fonts',
   'download', 'groups', 'help', 'i', 'pricing', 'room', 'share', 'support', 'video',
   'sign-in', 'sign-up', 'sign-out', 'access-blocked',
   '_next', '_vercel',

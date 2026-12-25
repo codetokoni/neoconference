@@ -458,12 +458,12 @@ async function main() {
   console.log("preferences");
   await t("people turn optional categories off per channel; there is no switch for transactional mail", async () => {
     const mine = await call("u_d", R.myPrefs.GET as never);
-    assert.deepEqual(Object.keys((mine.body.prefs as { categories: object }).categories), ["announcements", "product", "reminders"]);
+    assert.deepEqual(Object.keys((mine.body.prefs as { categories: object }).categories), ["announcements", "product", "reminders", "greetings"]);
     const off = { email: false, inApp: false, push: false };
     const put = await call("u_d", R.myPrefs.PUT, { method: "PUT", body: { announcements: off, product: off, reminders: off, transactional: off, security: off } });
     assert.equal(put.status, 200);
     const p = put.body.prefs as { categories: Record<string, unknown>; updatedVia: string };
-    assert.deepEqual(Object.keys(p.categories), ["announcements", "product", "reminders"], "no transactional or security switch exists");
+    assert.deepEqual(Object.keys(p.categories), ["announcements", "product", "reminders", "greetings"], "no transactional or security switch exists");
     assert.equal(p.updatedVia, "settings");
     assert.equal((await call(undefined, R.myPrefs.GET as never)).status, 401);
   });
