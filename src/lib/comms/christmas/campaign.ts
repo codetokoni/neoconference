@@ -55,8 +55,10 @@ const KEEP_MS = 60 * 24 * 60 * 60_000;
 /** Time between two messages, how many may be in flight, and how long to wait for an answer. */
 export const PACE: Record<CardChannel, { everyMs: number; atOnce: number; timeoutMs: number }> = {
   email: { everyMs: 500, atOnce: 3, timeoutMs: 8_000 },
-  kingschat: { everyMs: 1_000, atOnce: 2, timeoutMs: 8_000 },
+  kingschat: { everyMs: 1_000, atOnce: 1, timeoutMs: 8_000 },
 };
+/** How long KingsChat rests after it said "too many", when it named no time. */
+const REST_MS = 15_000;
 
 export type RowState = "queued" | "sending" | "accepted" | "failed" | "unknown" | "skipped" | "cancelled" | "expired";
 interface Row {
@@ -539,6 +541,11 @@ async function sendOne(ch: CardChannel, uid: string, run: string, config: Config
     // The channel, not the person: stop it and put them back in the queue.
     await persist(() => kv.set(k(`blocked:${ch}`), o.reason));
     await save({ ...sending, s: "queued", t: now }, now);
+  } else if (ch === "kingschat" && o.kind === "retry" && o.reason === "rate_limited") {
+    // The sender's limit, not this person's: rest the channel and keep their tries.
+    const rest = Math.max(REST_MS, o.afterMs ?? 0);
+    await persist(() => kv.set(k(`rest:${ch}`), now + rest, { px: rest }));
+    await save({ ...sending, s: "queued", t: now }, now);
   } else if (o.kind === "retry") await later(ch, uid, sending, o.reason, o.afterMs, save);
   else await save({ ...sending, s: o.kind, r: o.reason, t: now });
 }
@@ -608,6 +615,8 @@ async function work(ch: CardChannel, c: Campaign, until: number): Promise<number
       for (const uid of uids) {
         await sleep(Math.max(0, next - Date.now()));
         if (inFlight.size >= pace.atOnce) await Promise.race(inFlight);
+        const rest = Number((await kv.get(k(`rest:${ch}`))) ?? 0) - Date.now();
+        if (rest > 0) await sleep(Math.min(rest, Math.max(0, lastStart - Date.now())));
         if (Date.now() >= lastStart || !(await sendable(ch, c.run))) break;
         next = Date.now() + pace.everyMs;
         const p: Promise<void> = sendOne(ch, uid, c.run, config, senderKcId)
