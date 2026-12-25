@@ -340,6 +340,27 @@ async function main() {
     assert.equal(chats.length, 3);
     assert.equal((await counts()).kingschat.accepted, 3);
   });
+  await t("people with no email go first on KingsChat, and a 429 keeps their place", async () => {
+    const both = (n: string): U => ({ emails: [`${n}@home.org`], first: "Ada", metadata: kc(`kc-${n}`) });
+    await fresh({ a1: both("a1"), a2: both("a2"), z1: { first: "Zed", metadata: kc("kc-z1") }, b1: both("b1"), z2: { first: "Zoe", metadata: kc("kc-z2") } });
+    onChat = () => new Response("{}", { status: 429 });
+    await confirm();
+    const who = () => chats.map((h) => /kc-[a-z]\d/.exec(h.to)![0]);
+    // A slice starts messages for its first second only: a slow machine needs more of them.
+    for (let i = 0; i < 20 && chats.length < 4; i++) {
+      await x.runChristmas(9_500);
+      skew += 16_000;
+    }
+    assert.equal(chats.length, 4);
+    assert.ok(who().every((id) => id.startsWith("kc-z")), who().join());
+    onChat = () => null;
+    chats = [];
+    for (let i = 0; i < 20 && (await counts()).kingschat.queued; i++) await x.runChristmas(9_500);
+    assert.deepEqual(who().slice(0, 2).sort(), ["kc-z1", "kc-z2"]);
+    assert.deepEqual([chats.length, new Set(who()).size, mails.length], [5, 5, 3]);
+    await x.runChristmas(9_500);
+    assert.equal(chats.length, 5);
+  });
   await t("429 waits for Retry-After, then gives up after five tries", async () => {
     await fresh({ ada });
     onMail = () => Response.json({ name: "rate_limit_exceeded" }, { status: 429, headers: { "retry-after": "600" } });
