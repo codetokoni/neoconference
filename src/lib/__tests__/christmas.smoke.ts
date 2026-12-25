@@ -322,6 +322,24 @@ async function main() {
     const c = await counts();
     assert.deepEqual([mails.length, chats.length, c.email.unknown, c.kingschat.unknown], [1, 1, 1, 1]);
   });
+  await t("KingsChat's 429 rests the whole channel and costs nobody a try", async () => {
+    await fresh({ ada, bisi: { emails: ["bisi@home.org"], first: "Bisi", metadata: kc("kc-bisi") }, chi: { emails: ["chi@home.org"], first: "Chi", metadata: kc("kc-chi") } });
+    onChat = () => new Response("{}", { status: 429, headers: { "retry-after": "60" } });
+    await confirm({ channels: { email: false, kingschat: true } });
+    for (let i = 1; i <= 7; i++) {
+      await x.runChristmas(9_500);
+      assert.equal(chats.length, i, "one knock, then a rest");
+      await x.runChristmas(9_500);
+      assert.equal(chats.length, i, "still resting");
+      skew += 61_000;
+    }
+    assert.deepEqual([(await counts()).kingschat.queued, (await counts()).kingschat.failed], [3, 0]);
+    onChat = () => null;
+    chats = [];
+    await x.runChristmas(9_500);
+    assert.equal(chats.length, 3);
+    assert.equal((await counts()).kingschat.accepted, 3);
+  });
   await t("429 waits for Retry-After, then gives up after five tries", async () => {
     await fresh({ ada });
     onMail = () => Response.json({ name: "rate_limit_exceeded" }, { status: 429, headers: { "retry-after": "600" } });
