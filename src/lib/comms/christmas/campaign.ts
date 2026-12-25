@@ -69,6 +69,8 @@ interface Row {
   r?: string;
   /** Resend's message id. */
   id?: string;
+  /** Goes ahead of the others: this channel is their only card. */
+  p?: 1;
   /** Digest of the contact this row holds, for account deletion. */
   d?: string;
   t: number;
@@ -545,7 +547,7 @@ async function sendOne(ch: CardChannel, uid: string, run: string, config: Config
     // The sender's limit, not this person's: rest the channel and keep their tries.
     const rest = Math.max(REST_MS, o.afterMs ?? 0);
     await persist(() => kv.set(k(`rest:${ch}`), now + rest, { px: rest }));
-    await save({ ...sending, s: "queued", t: now }, now);
+    await save({ ...sending, s: "queued", t: now }, sending.p ? now - AHEAD_MS : now);
   } else if (o.kind === "retry") await later(ch, uid, sending, o.reason, o.afterMs, save);
   else await save({ ...sending, s: o.kind, r: o.reason, t: now });
 }
@@ -578,6 +580,28 @@ async function sweepStale(ch: CardChannel): Promise<void> {
   }
 }
 
+/** Ahead of every row queued today, and still in turn among themselves. */
+const AHEAD_MS = 48 * 60 * 60_000;
+
+/**
+ * KingsChat takes few messages an hour from one account, so people who got no
+ * email (no usable address, or it bounced) go first. Once a run, under the lease.
+ */
+async function putKingsChatOnlyFirst(c: Campaign): Promise<void> {
+  const plan = await kv.get<Plan>(k("plan"));
+  if (!c.channels.email || plan?.run !== c.run || !plan.done || (await kv.get(k("first"))) === c.run) return;
+  const sets = await Promise.all([...SKIPS.map((r) => `st:email:skipped:${r}`), "rep:bounced"].map((n) => kv.smembers(k(n))));
+  const uids = [...new Set(sets.flatMap((x) => (x ?? []).map(String)))];
+  for (let i = 0; i < uids.length; i += 50)
+    await Promise.all(
+      uids.slice(i, i + 50).map(async (uid) => {
+        const row = await kv.hget<Row>(k("rows:kingschat"), uid);
+        if (row?.s === "queued" && !row.p) await setRow("kingschat", uid, row, { ...row, p: 1 }, Date.now() - AHEAD_MS);
+      }),
+    );
+  await kv.set(k("first"), c.run);
+}
+
 /** After a cancel, or once the day is over: nothing left may ever go out. */
 async function drain(ch: CardChannel, to: "cancelled" | "expired", until: number): Promise<void> {
   while (Date.now() < until) {
@@ -602,6 +626,7 @@ async function work(ch: CardChannel, c: Campaign, until: number): Promise<number
       return 0;
     }
     if (!(await sendable(ch, c.run))) return 0;
+    if (ch === "kingschat") await putKingsChatOnlyFirst(c);
     const pace = PACE[ch];
     const config = await getConfig();
     const senderKcId = await senderKc(config);
@@ -774,7 +799,7 @@ export async function purgeChristmas(now = Date.now()): Promise<{ cards: number;
   const cards = await purgeCards(environment(), now);
   if (now < sendWindow(YEAR).end + KEEP_MS || !(await kv.exists(k("campaign"), k("config"), k("dry")))) return { cards, records: false };
   const names = [...STATES, ...SKIPS.map((r) => `skipped:${r}`)];
-  const keys = ["campaign", "config", "dry", "plan", ...REPORTS.map((r) => `rep:${r}`), ...CARD_CHANNELS.flatMap((ch) => [`rows:${ch}`, `due:${ch}`, `contact:${ch}`, `blocked:${ch}`, ...names.map((n) => `st:${ch}:${n}`)])];
+  const keys = ["campaign", "config", "dry", "plan", "first", ...REPORTS.map((r) => `rep:${r}`), ...CARD_CHANNELS.flatMap((ch) => [`rows:${ch}`, `due:${ch}`, `contact:${ch}`, `blocked:${ch}`, ...names.map((n) => `st:${ch}:${n}`)])];
   await kv.del(...keys.map(k));
   return { cards, records: true };
 }
