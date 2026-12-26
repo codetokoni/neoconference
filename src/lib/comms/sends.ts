@@ -34,7 +34,7 @@ import { isMailConfigured, sendMailBatch } from "@/lib/mail";
 import { escapeHtml, formatMessage, safeHref } from "@/lib/comms/format";
 import { previewAudience, resolvePage, describeAudience, type Audience, type AudiencePreview, type Recipient } from "@/lib/comms/audience";
 import { allows, getPrefs, oneClickUrl, unsubscribeUrl, PREF_CATEGORIES, type PrefCategory, type PrefChannel } from "@/lib/comms/prefs";
-import { isBounced, rememberMessage } from "@/lib/comms/log";
+import { rememberMessage, skipReason } from "@/lib/comms/log";
 import { BRAND } from "@/lib/brand";
 import { runChristmas } from "@/lib/comms/christmas/campaign";
 
@@ -450,8 +450,9 @@ async function deliverChunk(s: Send, n: number): Promise<void> {
         set(r, "email", { s: "skipped", r: "mail_not_configured", t: now() });
         continue;
       }
-      if (await isBounced(r.email)) {
-        set(r, "email", { s: "skipped", r: "bounced_before", t: now() });
+      const skip = await skipReason(r.email);
+      if (skip) {
+        set(r, "email", { s: "skipped", r: skip, t: now() });
         continue;
       }
       if (await gate(r, "email")) continue;
