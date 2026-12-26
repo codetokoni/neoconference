@@ -12,7 +12,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { kv } from "@/lib/kv";
-import { messageRef, recordDeliveryEvent, markBounced, type DeliveryEventType } from "@/lib/comms/log";
+import { messageRef, recordDeliveryEvent, markBounced, markInboxFull, type DeliveryEventType } from "@/lib/comms/log";
 import { applyDeliveryReport } from "@/lib/comms/sends";
 import { applyChristmasReport } from "@/lib/comms/christmas/campaign";
 import { updatePrefs } from "@/lib/comms/prefs";
@@ -116,6 +116,9 @@ export async function ingestWebhook(eventId: string, body: string): Promise<{ ap
   // A permanent bounce: announcements stop trying that address.
   if (type === "bounced" && (!ev.data?.bounce?.type || /permanent|hard/i.test(ev.data.bounce.type))) {
     for (const addr of to.split(", ").filter(Boolean)) await markBounced(addr);
+  } else if (type === "bounced" && /mailbox\s*full/i.test(ev.data?.bounce?.subType ?? "")) {
+    // A full inbox: announcements leave it alone for 30 days. Essential email still goes.
+    for (const addr of to.split(", ").filter(Boolean)) await markInboxFull(addr);
   }
   // Marked as spam: stop the optional email for good.
   if (type === "complained" && ref?.userId) {

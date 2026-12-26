@@ -602,6 +602,65 @@ async function main() {
     assert.deepEqual(d.body.events, []);
   });
 
+  await t("a full inbox is skipped for 30 days, then tried again; a permanent bounce stays", async () => {
+    const send = async () => {
+      const x = await draft("user_comms", { audience: { kind: "users", users: ["u_a"] }, channels: { email: true }, title: "Full" });
+      await call("user_comms", R.confirm.POST, { method: "POST", params: { id: x.body.send.id }, body: { count: 1 } });
+      return (await statusOf(x.body.send.id, 0, "u_a")).ch.email;
+    };
+    const DAY = 24 * 3600 * 1000;
+    const before = skew;
+    (globalThis as { __kvTtl?: boolean }).__kvTtl = true;
+    const first = await send();
+    assert.equal(first.s, "sent");
+    const other = report("bounced", first.id, { to: ["a@example.com"], bounce: { type: "Transient", subType: "General", message: "Try later" } });
+    assert.equal((await hook(other.init)).status, 200);
+    assert.equal(await logLib.skipReason("a@example.com"), null, "other temporary bounces are not skipped");
+    const full = report("bounced", first.id, { to: ["a@example.com"], bounce: { type: "Transient", subType: "MailboxFull", message: "The recipient's inbox was full." } });
+    assert.equal((await hook(full.init)).status, 200);
+    const skipped = await send();
+    assert.deepEqual([skipped.s, skipped.r], ["skipped", "inbox_full"]);
+    tick(29 * DAY);
+    assert.equal(await logLib.skipReason("a@example.com"), "inbox_full");
+    tick(2 * DAY);
+    assert.equal(await logLib.skipReason("a@example.com"), null, "tried again after 30 days");
+
+    await logLib.markBounced("gone@example.com");
+    await logLib.markInboxFull("gone@example.com");
+    assert.equal(await logLib.skipReason("gone@example.com"), "bounced_before");
+    await logLib.markInboxFull("later@example.com");
+    await logLib.markBounced("later@example.com");
+    tick(31 * DAY);
+    assert.equal(await logLib.skipReason("later@example.com"), "bounced_before", "permanent has no end");
+    skew = before;
+    (globalThis as { __kvTtl?: boolean }).__kvTtl = false;
+  });
+
+  await t("full inboxes from before are marked once, by account when the report hides the address", async () => {
+    const { backfillFullInboxes } = await import("../comms/inboxFull");
+    const DAY = 24 * 3600 * 1000;
+    const ev = (e: object) => logLib.recordDeliveryEvent({ ts: Date.now() - 10 * DAY, eventId: "x", type: "bounced", resendId: "x", to: "Christmas card", reason: "the recipient's inbox was full.", ...e });
+    g.__kvStore.delete("neo:comms:events");
+    g.__kvStore.delete("neo:comms:bounced:a@example.com");
+    await ev({ userId: "u_a" });
+    await ev({ userId: "u_d", reason: "hard bounce" });
+    await ev({ userId: "u_gone" });
+    await ev({ to: "old@example.com", ts: Date.now() - 31 * DAY });
+    const before = skew;
+    (globalThis as { __kvTtl?: boolean }).__kvTtl = true;
+    assert.equal(await backfillFullInboxes(), 1);
+    assert.equal(await logLib.skipReason("a@example.com"), "inbox_full");
+    assert.equal(await logLib.skipReason("d@example.com"), null);
+    assert.equal(await logLib.skipReason("old@example.com"), null);
+    tick(21 * DAY);
+    assert.equal(await logLib.skipReason("a@example.com"), null, "30 days from the bounce, not from the backfill");
+    skew = before;
+    (globalThis as { __kvTtl?: boolean }).__kvTtl = false;
+    assert.equal(await backfillFullInboxes(), null, "once");
+    g.__kvStore.delete("neo:comms:bounced:a@example.com");
+    g.__kvStore.delete("neo:comms:events");
+  });
+
   await t("a bounce is listed with its reason and the address is skipped next time; a complaint turns email off", async () => {
     const news = (await sends.listSends("News"))[0];
     const cEmail = (await statusOf(news.id, 0, "u_c")).ch.email;

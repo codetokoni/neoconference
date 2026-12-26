@@ -11,7 +11,9 @@
 //                                     bounced, complained, …)
 //   neo:comms:msg:<resendId>    JSON  which log entry / announcement recipient
 //                                     a Resend message id belongs to (35 days)
-//   neo:comms:bounced:<email>   "1"   a hard bounce: announcements skip it
+//   neo:comms:bounced:<email>   "1"     a hard bounce: announcements skip it
+//                               "full"  the inbox was full: announcements skip
+//                                       it for 30 days, then it is tried again
 //
 // Announcements keep their own per-recipient status (src/lib/comms/sends.ts);
 // the webhook updates both.
@@ -110,11 +112,25 @@ export async function markBounced(email: string): Promise<void> {
   if (email) await kv.set(bouncedKey(email), "1");
 }
 
-export async function isBounced(email: string): Promise<boolean> {
-  return !!email && (await kv.get(bouncedKey(email))) != null;
+export const INBOX_FULL_MS = 30 * 24 * 3600 * 1000;
+
+/** The inbox was full at `at`: skipped for 30 days from then. Never softens a permanent bounce. */
+export async function markInboxFull(email: string, at = Date.now()): Promise<void> {
+  const left = Math.ceil((at + INBOX_FULL_MS - Date.now()) / 1000);
+  if (email && left > 0) await kv.set(bouncedKey(email), "full", { ex: left, nx: true });
 }
 
-/** Which of these addresses have bounced for good. */
+/** Why an announcement should not try this address now; null when it may. */
+export async function skipReason(email: string): Promise<"bounced_before" | "inbox_full" | null> {
+  const v = email ? await kv.get(bouncedKey(email)) : null;
+  return v == null ? null : v === "full" ? "inbox_full" : "bounced_before";
+}
+
+export async function isBounced(email: string): Promise<boolean> {
+  return (await skipReason(email)) != null;
+}
+
+/** Which of these addresses are not to be tried now: bounced for good, or full in the last 30 days. */
 export async function bouncedAmong(emails: string[]): Promise<Set<string>> {
   if (!emails.length) return new Set();
   const rows = (await kv.mget(...emails.map(bouncedKey))) as unknown[];

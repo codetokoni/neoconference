@@ -7,6 +7,7 @@
 import { NextResponse } from "next/server";
 import { authorizedDispatch } from "@/lib/dispatchAuth";
 import { purgeChristmas } from "@/lib/comms/christmas/campaign";
+import { backfillFullInboxes } from "@/lib/comms/inboxFull";
 import { runCommsDispatch } from "@/lib/comms/sends";
 import { cronRoute } from "@/lib/ops/cron";
 
@@ -20,6 +21,8 @@ async function handle(req: Request) {
   }
   // Christmas card pictures whose 30 days are over.
   await purgeChristmas().catch((err) => console.warn("[cron/comms] card purge failed", err instanceof Error ? err.name : ""));
+  // Once: inboxes that were full before announcements knew to skip them.
+  await backfillFullInboxes().catch((err) => console.warn("[cron/comms] full inbox backfill failed", err instanceof Error ? err.name : ""));
   return NextResponse.json(await runCommsDispatch(45_000), { headers: { "cache-control": "no-store" } });
 }
 
