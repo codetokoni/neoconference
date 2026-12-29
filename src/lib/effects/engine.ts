@@ -97,6 +97,7 @@ export class EffectsEngine {
   private maskAt = -Infinity;
   private pictureLoads = new Map<string, PartState>();
   private lastDrawAt = 0;
+  private lastBeganAt = 0;
   private card: HTMLCanvasElement | null = null;
 
   constructor(
@@ -394,7 +395,8 @@ export class EffectsEngine {
     const needs = this.needs();
     if (!needs.any) return 'as it is';
     const level = this.level();
-    if (level.name === 'saver' && began - this.lastDrawAt < SAVER_EVERY_MS) return null;
+    if (level.name === 'saver' && began - this.lastBeganAt < SAVER_EVERY_MS) return null;
+    this.lastBeganAt = began;
     const dt = Math.min(200, began - this.lastDrawAt);
 
     const finding: Promise<unknown>[] = [];

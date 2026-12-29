@@ -311,3 +311,96 @@ test("on a phone: a protected background, and the share with the presenter under
   await expect.poll(async () => Object.values(await received(a)).reduce((t, v) => t + v.n, 0), { timeout: 20_000 }).toBeGreaterThan(20);
   for (const [k, v] of Object.entries(await received(a))) expect(v.wall, k).toBeLessThan(0.06);
 });
+
+test("sharing the whole screen: the panel warns that its preview can be seen; full screen keeps the panel in view", async () => {
+  const room = newRoom();
+  const a = await join(room, "user_a", "Ann Lee", { camera: true });
+  await a.evaluate(() => void ((window as unknown as { __surface: string }).__surface = "monitor"));
+  await a.getByRole("button", { name: "Share screen", exact: true }).click();
+  await expect(a.getByText("You are sharing your whole screen")).toBeVisible();
+  await a.getByRole("toolbar", { name: "You are presenting" }).getByRole("button", { name: "Video effects" }).click();
+  const panel = a.getByRole("dialog", { name: "Video effects" });
+  await expect(panel.getByText("so people can see this preview")).toBeVisible();
+  await a.evaluate(() => void ((window as unknown as { __surface: string }).__surface = "window"));
+  await panel.getByRole("button", { name: "Share a window or tab instead" }).click();
+  await expect(panel.getByText("so people can see this preview")).toHaveCount(0);
+  await expect(a.getByText("You are sharing a window")).toBeVisible();
+  // A draft survives going full screen, where only what is inside the stage shows.
+  await panel.getByRole("button", { name: "Teal" }).click();
+  // The panel lies over that end of the bar: from the keyboard.
+  await a.locator(".neo-stage-toolbar, .neo-focus-bar").getByRole("button", { name: /full ?screen/i }).first().press("Enter");
+  await expect.poll(() => a.evaluate(() => !!document.fullscreenElement?.querySelector("[data-neo-effects]"))).toBe(true);
+  await expect(panel.getByText("Chosen: Background")).toBeVisible();
+});
+
+test("another camera, and a camera locked and allowed again: the background is on every one from its first picture", async () => {
+  const room = newRoom();
+  const b = await join(room, "user_b", "Ben Lee");
+  const a = await join(room, "user_a", "Ann Lee", { camera: true, background: TEAL });
+  const total = async () => Object.values(await received(b)).reduce((t, v) => t + v.n, 0);
+  await expect.poll(total, { timeout: 20_000 }).toBeGreaterThan(15);
+  const opened = () => a.evaluate(() => (window as unknown as W).__bench.fake.gum);
+  const first = await opened();
+  await a.locator(".lk-button-group", { has: a.getByRole("button", { name: /^Camera/ }) }).locator(".lk-button-menu").click();
+  await a.getByRole("button", { name: "Second camera" }).click();
+  await expect.poll(opened).toBeGreaterThan(first);
+  let before = await total();
+  await expect.poll(total, { timeout: 20_000 }).toBeGreaterThan(before + 15);
+
+  await bench.allow(room, "user_a", ["microphone", "screen"]);
+  await expect(a.getByRole("button", { name: /^Video effects/ })).toHaveCount(0);
+  await expect.poll(() => a.evaluate(() => (window as unknown as W).__bench.sending().length)).toBe(0);
+  await bench.allow(room, "user_a", ["camera", "microphone", "screen"]);
+  await expect(a.getByRole("button", { name: "Video effects (on)" })).toBeVisible();
+  await a.getByRole("button", { name: /^Camera/ }).first().click();
+  before = await total();
+  await expect.poll(total, { timeout: 20_000 }).toBeGreaterThan(before + 15);
+  for (const [k, v] of Object.entries(await received(b))) expect(v.wall, k).toBeLessThan(0.06);
+});
+
+test("sharing taken away while the picker is open: nothing is sent and the capture ends; while sharing: it stops, the camera stays", async () => {
+  const room = newRoom();
+  const b = await join(room, "user_b", "Ben Lee");
+  const a = await join(room, "user_a", "Ann Lee", { camera: true, background: TEAL });
+  const share = a.getByRole("button", { name: "Share screen", exact: true });
+  await a.evaluate(() => (window as unknown as W).__bench.holdPicker());
+  await share.click();
+  await share.click();
+  await expect.poll(() => a.evaluate(() => (window as unknown as W).__bench.fake.share)).toBe(1);
+  await bench.allow(room, "user_a", ["camera", "microphone"]);
+  await expect(share).toHaveCount(0);
+  await a.evaluate(() => (window as unknown as W).__bench.releasePicker());
+  await expect.poll(() => a.evaluate(() => (window as unknown as W).__bench.sharedEnded())).toBe(true);
+  await expect(b.locator(SHARE)).toHaveCount(0);
+
+  await bench.allow(room, "user_a", ["camera", "microphone", "screen"]);
+  await share.click();
+  await isColour(b, SHARE, [255, 0, 0]);
+  await isColour(b, CAMERA, [14, 116, 144]);
+  await bench.allow(room, "user_a", ["camera", "microphone"]);
+  await expect(b.locator(SHARE)).toHaveCount(0);
+  await expect.poll(() => a.evaluate(() => (window as unknown as W).__bench.sharedEnded())).toBe(true);
+  const total = async () => Object.values(await received(b)).reduce((t, v) => t + v.n, 0);
+  const before = await total();
+  await expect.poll(total).toBeGreaterThan(before + 10);
+});
+
+test("started and stopped fast, many times: it ends as last asked, and nothing is left behind", async () => {
+  const room = newRoom();
+  const b = await join(room, "user_b", "Ben Lee");
+  const a = await join(room, "user_a", "Ann Lee", { camera: true, background: TEAL });
+  const bar = a.locator('button[data-lk-source="screen_share"]');
+  for (let i = 0; i < 6; i++) {
+    await bar.click();
+    await a.waitForTimeout([0, 40, 150, 400, 20, 250][i]);
+  }
+  await a.waitForTimeout(1500);
+  if ((await bar.getAttribute("aria-pressed")) === "true") await bar.click();
+  await expect(bar).toHaveAttribute("aria-pressed", "false");
+  await expect(b.locator(SHARE)).toHaveCount(0);
+  // The camera (its own capture, and what effects make of it) and nothing else.
+  expect(await a.evaluate(() => (window as unknown as W).__bench.open.filter((t) => t.readyState === "live").length)).toBe(1);
+  await bar.click();
+  await isColour(b, SHARE, [255, 0, 0]);
+  await isColour(b, CAMERA, [14, 116, 144]);
+});

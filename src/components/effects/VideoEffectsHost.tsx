@@ -9,14 +9,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocalParticipant, useRoomContext } from '@livekit/components-react';
-import { RoomEvent, Track } from 'livekit-client';
+import { RoomEvent } from 'livekit-client';
 import { Sparkles } from 'lucide-react';
-import { changeSource, sharedSurface } from '@/components/conference/screenShare';
-import { OPEN_EFFECTS_EVENT, useScreenShare } from '@/components/conference/ShareScreen';
+import { changeSource } from '@/components/conference/screenShare';
+import { OPEN_EFFECTS_EVENT, useScreenShare, useTopLayer } from '@/components/conference/ShareScreen';
 import { useCamLocked } from '@/components/conference/micLockClient';
 import { videoEffects } from '@/lib/effects/controller';
 import { backgroundActive, effectNeeds } from '@/lib/effects/settings';
-import VideoEffectsPanel, { useTopLayer } from './VideoEffectsPanel';
+import VideoEffectsPanel from './VideoEffectsPanel';
 import { useVideoEffects } from './useEffectsPreview';
 
 export const openVideoEffects = () => window.dispatchEvent(new CustomEvent(OPEN_EFFECTS_EVENT));
@@ -37,7 +37,7 @@ export function VideoEffectsButton() {
 export default function VideoEffectsHost({ slug, deviceId }: { slug: string; deviceId?: string }) {
   const room = useRoomContext();
   const { localParticipant, isCameraEnabled, cameraTrack } = useLocalParticipant();
-  const { sharing } = useScreenShare();
+  const { surface } = useScreenShare();
   const { applied, status } = useVideoEffects();
   const top = useTopLayer();
   const [open, setOpen] = useState(false);
@@ -74,7 +74,6 @@ export default function VideoEffectsHost({ slug, deviceId }: { slug: string; dev
     return () => window.removeEventListener(OPEN_EFFECTS_EVENT, show);
   }, [look]);
 
-  const wholeScreen = sharing && !!localParticipant?.getTrackPublication(Track.Source.ScreenShare)?.track && sharedSurface(localParticipant) === 'monitor';
   const stuck = !!camera && backgroundActive(applied.background) && (status.person === 'failed' || !status.supported);
 
   return (
@@ -85,7 +84,7 @@ export default function VideoEffectsHost({ slug, deviceId }: { slug: string; dev
         slug={slug}
         camera={camera}
         deviceId={deviceId}
-        wholeScreenShared={wholeScreen}
+        wholeScreenShared={surface === 'monitor'}
         onShareLess={() => localParticipant && void changeSource(localParticipant)}
       />
       {stuck && !open && top

@@ -54,14 +54,17 @@ md.getUserMedia = async (o) => {
   return s;
 };
 let shared: MediaStreamTrack | null = null;
+/** The browser's picker, open until let go. */
+const picker: { hold?: Promise<void>; release?: () => void } = {};
 md.getDisplayMedia = async () => {
   fake.share++;
+  await picker.hold;
   const t = (shared = screen());
   const settings = t.getSettings.bind(t);
   t.getSettings = () => ({ ...settings(), displaySurface: (window as unknown as { __surface?: string }).__surface ?? "window" }) as MediaTrackSettings;
   return new MediaStream([t]);
 };
-md.enumerateDevices = async () => [{ kind: "videoinput", deviceId: "cam", label: "Drawn camera", groupId: "1" }, { kind: "audioinput", deviceId: "mic", label: "Tone", groupId: "1" }].map((d) => ({ ...d, toJSON: () => d })) as MediaDeviceInfo[];
+md.enumerateDevices = async () => [{ kind: "videoinput", deviceId: "cam", label: "Drawn camera", groupId: "1" }, { kind: "videoinput", deviceId: "cam2", label: "Second camera", groupId: "2" }, { kind: "audioinput", deviceId: "mic", label: "Tone", groupId: "1" }].map((d) => ({ ...d, toJSON: () => d })) as MediaDeviceInfo[];
 
 /* ---- what arrives ---- */
 interface Seen {
@@ -118,6 +121,9 @@ const bench = {
   open,
   fake,
   videoEffects,
+  holdPicker: () => void (picker.hold = new Promise((r) => (picker.release = r))),
+  releasePicker: () => picker.release?.(),
+  sharedEnded: () => shared?.readyState === "ended",
   /** The computer's own Stop: the track ends and says so. */
   endShare: () => {
     shared?.stop();

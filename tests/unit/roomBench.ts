@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AccessToken } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
 
 /**
  * The site's real room page (src/app/room/[name]/page.tsx) in a browser,
@@ -46,7 +46,7 @@ export async function startRoomBench() {
     build({ ...common, entryPoints: { page: path.join(root, "tests/unit/roomBenchPage.tsx") }, outdir: out, format: "esm", plugins: [plugin as never], loader: { ".woff2": "dataurl" } }),
     build({ ...common, entryPoints: { "effects.worker": path.join(root, "src/lib/effects/effects.worker.ts") }, outdir: out, format: "iife" }),
   ]);
-  const tw = spawnSync(process.execPath, [path.join(root, "node_modules/tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", css], { cwd: root, encoding: "utf8" });
+  const tw = spawnSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", css], { cwd: root, encoding: "utf8" });
   if (tw.status !== 0) throw new Error(tw.stderr);
 
   const people = new Map<string, Person>();
@@ -70,13 +70,20 @@ export async function startRoomBench() {
     if (p.startsWith("/room/"))
       return void res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><html class="dark"><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/tw.css"><link rel="stylesheet" href="/page.css"><body><div id="app"></div><script type="module" src="/page.js"></script>');
     const wasm = p.match(/^\/mediapipe\/[^/]+\/(.+)$/);
-    const file = p === "/effects.worker.ts" ? path.join(out, "effects.worker.js") : wasm ? path.join(root, "node_modules/@mediapipe/tasks-vision/wasm", wasm[1]) : [path.join(out, p), path.join(root, "public", p)].find((f) => existsSync(f));
+    const file = p === "/effects.worker.ts" ? path.join(out, "effects.worker.js") : wasm ? path.join(path.dirname(require.resolve("@mediapipe/tasks-vision")), "wasm", wasm[1]) : [path.join(out, p), path.join(root, "public", p)].find((f) => existsSync(f));
     if (!file || !existsSync(file)) return void res.writeHead(404).end();
     res.writeHead(200, { "content-type": p.endsWith(".ts") ? "text/javascript" : (TYPES[path.extname(file)] ?? "application/octet-stream") });
     createReadStream(file).pipe(res);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const service = new RoomServiceClient("http://127.0.0.1:7880", "devkey", "secret");
+  /** What a host's lock does (src/app/api/livekit/moderate): the server takes the sources away. */
+  const allow = (room: string, id: string, sources: ("camera" | "microphone" | "screen")[]) => {
+    const of = { camera: [TrackSource.CAMERA], microphone: [TrackSource.MICROPHONE], screen: [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] };
+    return service.updateParticipant(room, id, { permission: { canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: sources.flatMap((s) => of[s]) } });
+  };
   return {
+    allow,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     people,
     broken,

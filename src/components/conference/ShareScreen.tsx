@@ -23,6 +23,7 @@ import {
   screenPermitted,
   sharedSurface,
   shareSupported,
+  SOURCE_CHANGED_EVENT,
   SHARE_LOCKED_MESSAGE,
   SHARE_UNSUPPORTED_MESSAGE,
   startShare,
@@ -70,6 +71,8 @@ export interface ScreenShareState {
   sharing: boolean;
   /** The server lets them share. */
   permitted: boolean;
+  /** What is shared, when the browser says. */
+  surface: ReturnType<typeof sharedSurface>;
 }
 
 /** Follows LiveKit: what is published, and what the server permits. */
@@ -79,6 +82,7 @@ export function useScreenShare(): ScreenShareState {
     (): ScreenShareState => ({
       sharing: !!room?.localParticipant?.getTrackPublication?.(Track.Source.ScreenShare)?.track,
       permitted: screenPermitted(room?.localParticipant?.permissions as Parameters<typeof screenPermitted>[0]),
+      surface: sharedSurface(room?.localParticipant),
     }),
     [room],
   );
@@ -87,13 +91,15 @@ export function useScreenShare(): ScreenShareState {
     if (!room) return;
     const update = () => setState((s) => {
       const n = read();
-      return n.sharing === s.sharing && n.permitted === s.permitted ? s : n;
+      return n.sharing === s.sharing && n.permitted === s.permitted && n.surface === s.surface ? s : n;
     });
     update();
     const events = [RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ParticipantPermissionsChanged, RoomEvent.Connected, RoomEvent.Reconnected];
     events.forEach((e) => room.on(e, update));
+    window.addEventListener(SOURCE_CHANGED_EVENT, update);
     return () => {
       events.forEach((e) => room.off(e, update));
+      window.removeEventListener(SOURCE_CHANGED_EVENT, update);
     };
   }, [room, read]);
   return state;
@@ -125,6 +131,21 @@ export function ShareScreenButton() {
 
 /* ------------------------------------------------------------------ */
 
+/** On top of whatever fills the screen: only the full-screen element shows then. */
+export function useTopLayer(): HTMLElement | null {
+  const [at, setAt] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const look = () => {
+      const f = document.fullscreenElement as HTMLElement | null;
+      setAt(f && f.tagName !== 'VIDEO' ? f : document.body);
+    };
+    look();
+    document.addEventListener('fullscreenchange', look);
+    return () => document.removeEventListener('fullscreenchange', look);
+  }, []);
+  return at;
+}
+
 const NOTICE_MS = 7000;
 
 export default function ShareScreenHost() {
@@ -132,10 +153,9 @@ export default function ShareScreenHost() {
   const { localParticipant } = useLocalParticipant();
   const [asking, setAsking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const top = useTopLayer();
   const firstRef = useRef<HTMLButtonElement>(null);
   const backTo = useRef<HTMLElement | null>(null);
-  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     const onAsk = () => {
@@ -196,7 +216,7 @@ export default function ShareScreenHost() {
     if (localParticipant) void startShare(localParticipant, { withCamera }).then(report);
   };
 
-  if (!mounted) return null;
+  if (!top) return null;
   return createPortal(
     <>
       {asking ? (
@@ -220,7 +240,7 @@ export default function ShareScreenHost() {
         {notice}
       </div>
     </>,
-    document.body,
+    top,
   );
 }
 
@@ -231,11 +251,10 @@ const SURFACE_WORDS = { monitor: 'your whole screen', window: 'a window', browse
 /** For the person sharing, whichever view they are in. */
 export function PresentingControls({ hideSelf, onToggleHideSelf }: { hideSelf?: boolean; onToggleHideSelf?: () => void }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  const { sharing } = useScreenShare();
+  const { sharing, surface } = useScreenShare();
   const micLocked = useMicLocked();
   const camLocked = useCamLocked();
   if (!sharing || !localParticipant) return null;
-  const surface = sharedSurface(localParticipant);
   return (
     <div className="neo-presenting" role="toolbar" aria-label="You are presenting" data-neo-presenting="true">
       <span className="neo-presenting-status">
@@ -272,9 +291,11 @@ export function PresentingControls({ hideSelf, onToggleHideSelf }: { hideSelf?: 
       >
         {isCameraEnabled ? <Video aria-hidden width={15} height={15} /> : <VideoOff aria-hidden width={15} height={15} />}
       </button>
-      <button type="button" className="neo-bar-btn neo-bar-icon" aria-label="Video effects" title="Video effects" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_EFFECTS_EVENT))}>
-        <Sparkles aria-hidden width={15} height={15} />
-      </button>
+      {camLocked ? null : (
+        <button type="button" className="neo-bar-btn neo-bar-icon" aria-label="Video effects" title="Video effects" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_EFFECTS_EVENT))}>
+          <Sparkles aria-hidden width={15} height={15} />
+        </button>
+      )}
       {onToggleHideSelf ? (
         <button type="button" className="neo-bar-btn neo-bar-icon" aria-label={hideSelf ? 'Show me' : 'Hide me'} title={hideSelf ? 'Show me' : 'Hide me on my screen'} onClick={onToggleHideSelf}>
           {hideSelf ? <Eye aria-hidden width={15} height={15} /> : <EyeOff aria-hidden width={15} height={15} />}

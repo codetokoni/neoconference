@@ -77,6 +77,9 @@ const STUBS: Record<string, string> = {
       if (name === "__esModule") return true;
       return function Icon(p) { return R.createElement("svg", { width: 16, height: 16, className: p.className, "aria-hidden": p["aria-hidden"] }); };
     } });`,
+  // The camera's effects have a worker and models of their own; the real
+  // button and panel are checked on the join screen in effects-panel.spec.ts.
+  "@/components/effects/JoinEffects": `module.exports = { __esModule: true, default: function () { return null; } };`,
   // Animations: the plain element, without its motion props.
   "framer-motion": `
     var R = window.React;

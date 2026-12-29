@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { LocalParticipant } from "livekit-client";
-import { changeSource, screenPermitted, SHARE_BLOCKED_MESSAGE, SHARE_LOCKED_MESSAGE, startShare, stopShare } from "../../src/components/conference/screenShare";
+import { changeSource, SOURCE_CHANGED_EVENT, screenPermitted, SHARE_BLOCKED_MESSAGE, SHARE_LOCKED_MESSAGE, startShare, stopShare } from "../../src/components/conference/screenShare";
 
 /**
  * Starting, changing and stopping a shared screen (components/conference/
@@ -8,6 +8,10 @@ import { changeSource, screenPermitted, SHARE_BLOCKED_MESSAGE, SHARE_LOCKED_MESS
  * published, and that a cancelled, failed, refused or called-off start leaves
  * the camera and microphone alone and no capture running.
  */
+
+// Where a changed source is announced (what is shared decides what we warn about).
+const page = new EventTarget();
+(globalThis as unknown as { window: EventTarget }).window = page;
 
 class Media extends EventTarget {
   readyState: "live" | "ended" = "live";
@@ -191,6 +195,8 @@ test("stopped from the browser's bar: picture and sound end, each once; the came
 
 test("changing what is shared keeps the one publication; cancelling keeps what was shared", async () => {
   const p = person();
+  let told = 0;
+  page.addEventListener(SOURCE_CHANGED_EVENT, () => told++);
   await startShare(as(p));
   const pub = p.pubs.get("screen_share");
   const first = pub!.mediaStreamTrack;
@@ -198,9 +204,10 @@ test("changing what is shared keeps the one publication; cancelling keeps what w
     throw denied("Permission denied");
   };
   expect(await changeSource(as(p))).toEqual({ ok: false, reason: "cancelled" });
-  expect([first.readyState, p.live()]).toEqual(["live", 2]);
+  expect([first.readyState, p.live(), told]).toEqual(["live", 2, 0]);
   p.picker = async () => {};
   expect(await changeSource(as(p))).toMatchObject({ ok: true });
+  expect(told).toBe(1);
   expect(p.pubs.get("screen_share")).toBe(pub);
   expect(p.log).not.toContain("-screen_share");
   expect([first.readyState, p.live()]).toEqual(["ended", 2]);

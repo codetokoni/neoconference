@@ -167,6 +167,9 @@ export async function stopShare(lp: LocalParticipant): Promise<void> {
   );
 }
 
+/** The same share now shows something else. */
+export const SOURCE_CHANGED_EVENT = 'neo:share-source';
+
 /**
  * Share something else without the share ending for anyone: the same
  * publication carries the new picture. Cancelling the picker keeps what is shared.
@@ -204,6 +207,8 @@ export async function changeSource(lp: LocalParticipant): Promise<ShareOutcome> 
         oldAudio.mediaStreamTrack.stop();
       }
       if (audio) await lp.publishTrack(audio);
+      // LiveKit says nothing of a changed source, and what is shared decides what we warn about.
+      window.dispatchEvent(new CustomEvent(SOURCE_CHANGED_EVENT));
       return { ok: true, camera: 'untouched' };
     } catch {
       drop();
@@ -216,7 +221,7 @@ export async function changeSource(lp: LocalParticipant): Promise<ShareOutcome> 
 
 /** What is shared: a whole screen shows everything on it, this page's previews too. */
 export function sharedSurface(lp: LocalParticipant | null | undefined): 'monitor' | 'window' | 'browser' | null {
-  const media = lp?.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack;
+  const media = lp?.getTrackPublication?.(Track.Source.ScreenShare)?.track?.mediaStreamTrack;
   const s = (media?.getSettings?.() as { displaySurface?: string } | undefined)?.displaySurface;
   return s === 'monitor' || s === 'window' || s === 'browser' ? s : null;
 }

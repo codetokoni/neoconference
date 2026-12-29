@@ -95,9 +95,13 @@ test.describe("a protected background", () => {
       await f.until(() => e.status.person === "failed");
       const n = w.seen.length;
       await f.settle(w, 600, 8);
-      // Blurred beyond knowing: the face is as blurred as the wall.
-      return { more: w.seen.length - n, wall: Math.max(...w.seen.map((x) => x.wall)) };
+      // A light blur was asked for, but nothing may be made out: neighbouring
+      // squares of the wall (a twelfth of the picture) are one colour now.
+      const cell = 1 / 12;
+      const [a, b] = [5.5, 6.5].map((x) => f.average(w.last, (x * cell * 9) / 16, 5.5 * cell));
+      return { more: w.seen.length - n, wall: Math.max(...w.seen.map((x) => x.wall)), contrast: Math.max(...a.map((v, i) => Math.abs(v - b[i]))) };
     });
+    expect(r.contrast).toBeLessThan(15);
     expect(r.more).toBeGreaterThan(5);
     expect(r.wall).toBe(0);
     bench.broken.length = 0;
@@ -271,12 +275,14 @@ test("nothing chosen: the camera goes out as it is, and no model is fetched", as
     e.start(cam.track, { output: true });
     const w = f.watch(e.output!);
     await f.until(() => w.seen.length > 5);
-    const wall = w.seen[5].wall;
+    const [wall, drawn] = [w.seen[5].wall, e.drawn];
     e.setSettings(f.merge({ look: { id: "cool", amount: 100 } }));
     await f.wait(300);
-    return wall;
+    return { wall, drawn };
   });
-  expect(r).toBeGreaterThan(0.3);
+  expect(r.wall).toBeGreaterThan(0.3);
+  // Handed on, not drawn again: it costs nothing.
+  expect(r.drawn).toBe(0);
   expect(bench.asked.filter((a) => /models|mediapipe|worker/.test(a))).toEqual([]);
 });
 

@@ -92,6 +92,7 @@ async function main() {
   await t("the background is kept; the rest only for this visit, unless asked", () => {
     assert.equal(store.saveEffects(glam, "sunday"), true);
     assert.deepEqual(store.loadEffects("sunday"), glam, "from the join screen into the room");
+    assert.ok(!Array.from(local.m.values()).some((v) => v.includes('"head":"crown"')), "nothing of the look is stored unasked");
     browser(true);
     assert.deepEqual(store.loadEffects("sunday"), { ...S.EFFECTS_OFF, background: glam.background }, "next time");
     store.saveEffects(glam, "sunday");

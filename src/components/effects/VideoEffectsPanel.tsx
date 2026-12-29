@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ban, Star, Trash2, Upload, X } from 'lucide-react';
+import { useTopLayer } from '@/components/conference/ShareScreen';
 import { videoEffects } from '@/lib/effects/controller';
 import {
   addPicture,
@@ -106,21 +107,6 @@ const MODES: { id: PerformanceMode; label: string }[] = [
 ];
 const LEVEL_WORDS = { high: 'high quality', balanced: 'balanced', saver: 'power saving' } as const;
 const COLOUR_NAMES: Record<string, string> = { '#0b1d2a': 'Midnight', '#f4f6f8': 'White', '#0e7490': 'Teal', '#1d4d3a': 'Forest', '#4c1d5f': 'Purple', '#7f1d1d': 'Wine', '#00b140': 'Green screen' };
-
-/** On top of whatever fills the screen: only the full-screen element shows then. */
-export function useTopLayer(): HTMLElement | null {
-  const [at, setAt] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const look = () => {
-      const f = document.fullscreenElement as HTMLElement | null;
-      setAt(f && f.tagName !== 'VIDEO' ? f : document.body);
-    };
-    look();
-    document.addEventListener('fullscreenchange', look);
-    return () => document.removeEventListener('fullscreenchange', look);
-  }, []);
-  return at;
-}
 
 function Slider({ label, hint, value, onChange, middle }: { label: string; hint?: string; value: number; onChange: (v: number) => void; middle?: boolean }) {
   const id = useId();

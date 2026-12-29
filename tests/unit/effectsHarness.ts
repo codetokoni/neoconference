@@ -40,7 +40,7 @@ export async function startBench(entry = "tests/unit/effectsPage.ts"): Promise<B
     if (made[p]) return void res.writeHead(200, { "content-type": "text/javascript" }).end(made[p]);
     if (p === "/") return void res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><meta charset="utf8"><body style="margin:0;background:#222"><div id="app"></div><script type="module" src="/page.js"></script>');
     const wasm = p.match(/^\/mediapipe\/[^/]+\/(.+)$/);
-    const file = wasm ? path.join(root, "node_modules/@mediapipe/tasks-vision/wasm", wasm[1]) : path.join(root, "public", p);
+    const file = wasm ? path.join(path.dirname(require.resolve("@mediapipe/tasks-vision")), "wasm", wasm[1]) : path.join(root, "public", p);
     if (!existsSync(file)) return void res.writeHead(404).end();
     res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
     createReadStream(file).pipe(res);

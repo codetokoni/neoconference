@@ -222,8 +222,11 @@ export function faceShapes(points: Float32Array, aspect: number): FaceShapes {
 
   const outer = all(LIPS_OUTER);
   const mouth = all(LIPS_INNER);
-  // Only between the edges of the lips: teeth and the mouth's inside stay as they are.
-  strip(add.lips, outer, mouth, 1, 1, true);
+  // Only between the edges of the lips. An open mouth keeps a little further
+  // from the inner edge: it is softened later, and must not reach the teeth.
+  const far = (a: P, b: P) => Math.hypot((a[0] - b[0]) * aspect, a[1] - b[1]);
+  const open = Math.min(1, far(mouth[5], mouth[15]) / Math.max(1e-4, far(outer[5], mouth[5])));
+  strip(add.lips, outer, mouth.map((p, i) => mix(p, outer[i], 0.24 * open)), 1, 1, true);
   fan(notSkin, mean(outer), scaled(outer, mean(outer), 1.06), 1, 1);
 
   for (const s of SIDES) {
