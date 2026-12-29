@@ -19,6 +19,7 @@ class EffectsStatus {
     this.backgroundBroken = false,
     this.frameMs = 0,
     this.analysisMs = 0,
+    this.missed = 1,
     this.width = 0,
     this.height = 0,
   });
@@ -37,6 +38,10 @@ class EffectsStatus {
   final double frameMs;
   final double analysisMs;
 
+  /// Of the camera's pictures, how many the effects could not keep up with,
+  /// 0 to 1 (Missed.kt).
+  final double missed;
+
   /// The camera's picture, upright.
   final int width;
   final int height;
@@ -53,6 +58,7 @@ class EffectsStatus {
       backgroundBroken: m['backgroundBroken'] == true,
       frameMs: ms('frameMs'),
       analysisMs: ms('analysisMs'),
+      missed: (m['missed'] as num?)?.toDouble() ?? 1,
       width: (m['width'] as num?)?.toInt() ?? 0,
       height: (m['height'] as num?)?.toInt() ?? 0,
     );

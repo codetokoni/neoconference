@@ -159,7 +159,13 @@ class VideoEffects extends ChangeNotifier {
     _status = s;
     if (_memory.mode == PerformanceMode.auto && s.flowing && s.frameMs > 0) {
       // Drawing and looking run side by side, so the slower one sets the pace.
-      if (_auto.sample(max(s.frameMs, s.analysisMs), _clock())) {
+      var ms = max(s.frameMs, s.analysisMs);
+      // Taking long is not being late: a phone with little to do takes its
+      // time, and a camera in a dim room gives fewer pictures. With none
+      // missed it does not go down, and from the lightest it tries the next
+      // one (AutoQuality waits two minutes if that was too much).
+      if (s.missed < 0.1) ms = min(ms, level == QualityLevel.saver ? 20 : 33);
+      if (_auto.sample(ms, _clock())) {
         unawaited(_platform.quality(level));
         notifyListeners();
         return;

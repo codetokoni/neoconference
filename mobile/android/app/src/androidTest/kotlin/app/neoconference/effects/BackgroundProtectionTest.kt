@@ -232,6 +232,30 @@ class BackgroundProtectionTest {
         assertNoRoom(b, "out of memory")
     }
 
+    /** What automatic quality goes by (Missed.kt). */
+    @Test fun onlyPicturesReallyMissedCount() {
+        fun after(n: Int, gapMs: Long, busy: (Int) -> Boolean = { false }) = Missed().apply {
+            for (i in 0..n) picture((1 + i * gapMs) * 1_000_000, busy(i))
+        }
+        assertEquals("a slower camera misses nothing", 0f, after(200, 40).share, 0f)
+        assertTrue("every other one", after(200, 40) { it % 2 == 1 }.share in 0.4f..0.6f)
+        // Kept waiting by the drawing, the camera hands over two in three.
+        val held = Missed()
+        var at = 0L
+        for (i in 0..200) { at += if (i % 2 == 0) 33 else 67; held.picture(at * 1_000_000, false) }
+        assertTrue("dropped by the camera: ${held.share}", held.share > 0.3f)
+        // The light goes: 30 a second becomes 15.
+        val dim = after(100, 33)
+        for (i in 1..45) dim.picture((3301L + i * 67) * 1_000_000, false)
+        assertTrue("still counted three seconds after the light went: ${dim.share}", dim.share < 0.1f)
+    }
+
+    @Test fun aSlowFinderIsToldAsMissedPictures() {
+        val b = bench(FakeFinders({ BlueFinder(delay = 120) }))
+        b.engine.apply(protect)
+        b.until("missing pictures", Room.picture()) { b.engine.status()["missed"] as Double > 0.4 }
+    }
+
     @Test fun blurFallsBackToAPlainFrameNotTheRoom() {
         var answers = 0
         val b = bench(FakeFinders({ BlueFinder(instead = { answers++; null }) }))

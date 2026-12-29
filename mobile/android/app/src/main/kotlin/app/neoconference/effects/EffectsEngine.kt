@@ -68,6 +68,7 @@ internal class EffectsEngine(
     }
 
     fun setQuality(q: QualityParams) {
+        if (q != quality) Log.i(TAG, "quality ${quality.maxHeight} to ${q.maxHeight}: ${speed()}")
         quality = q
     }
 
@@ -332,6 +333,9 @@ internal class EffectsEngine(
         val wantPerson = fx.person || draft?.params?.person == true
         val wantFace = fx.face || draft?.params?.face == true
         takeFindings(c, now)
+        // While a model is still opening, waiting for it says nothing about the phone.
+        val ready = (!wantPerson || personWorker.answered) && (!wantFace || faceWorker.answered)
+        if (ready) missed.picture(frame.timestampNs, busy = job != null)
         if (!wantFace) {
             face = null
             faceSeen = false
@@ -636,8 +640,11 @@ internal class EffectsEngine(
 
     private var frameMs = 0f
     private var analysisMs = 0f
+    private val missed = Missed()
     private var pictureW = 0
     private var pictureH = 0
+
+    private var ticks = 0
 
     private fun ease(old: Float, new: Float) = if (old == 0f) new else old + (new - old) * 0.12f
 
@@ -657,6 +664,8 @@ internal class EffectsEngine(
         val now = SystemClock.elapsedRealtime()
         val s = status()
         onStatus?.invoke(s)
+        // Every ten seconds or so while something runs.
+        if (flowing && frameMs > 0f && ++ticks % 20 == 0) Log.i(TAG, speed())
         // A camera that is off is not waited for: its next frame wakes this.
         val wanted = (applied.any || preview != null) && (current?.let { now - it.lastFrameAt < IDLE_MS } ?: false)
         synchronized(clock) {
@@ -671,6 +680,9 @@ internal class EffectsEngine(
         // back, but not in the moment between two cameras.
         if (now - lastNeeded > IDLE_MS) release()
     }
+
+    private fun speed() = "drawing %.0f ms, finding %.0f ms, camera every %.0f ms, missed %.0f%%"
+        .format(java.util.Locale.ROOT, frameMs, analysisMs, missed.cameraMs, missed.share * 100)
 
     fun status(): Map<String, Any?> {
         val fx = applied
@@ -702,6 +714,7 @@ internal class EffectsEngine(
             "backgroundBroken" to broken,
             "frameMs" to frameMs.toDouble(),
             "analysisMs" to analysisMs.toDouble(),
+            "missed" to missed.share.toDouble(),
             "width" to pictureW,
             "height" to pictureH,
         )
@@ -729,6 +742,7 @@ internal class EffectsEngine(
             faceWorker.reset()
             frameMs = 0f
             analysisMs = 0f
+            missed.clear()
         }
     }
 

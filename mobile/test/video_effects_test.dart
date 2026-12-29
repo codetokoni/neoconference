@@ -236,6 +236,44 @@ void main() {
     });
   });
 
+  /// Seen on a real phone: 40 ms a picture, from a camera that gives one every
+  /// 40 ms. It was put on power saving, at half the pictures, for good.
+  group('automatic quality on a phone that takes its time', () {
+    Future<void> say(EffectsStatus s, int seconds) async {
+      for (var i = 0; i < seconds * 2; i++) {
+        now += 500;
+        phone.say(s);
+        await pumpEventQueue();
+      }
+    }
+
+    const keepingUp = EffectsStatus(flowing: true, frameMs: 18, analysisMs: 38, missed: 0.02);
+    const late = EffectsStatus(flowing: true, frameMs: 18, analysisMs: 38, missed: 0.5);
+
+    test('stays where it is while nothing is missed', () async {
+      final fx = make();
+      await fx.start();
+      await say(keepingUp, 60);
+      expect(fx.level, QualityLevel.balanced);
+    });
+
+    test('goes down when pictures are missed, and tries again when they are not', () async {
+      final fx = make();
+      await fx.start();
+      await say(late, 3);
+      expect(fx.level, QualityLevel.saver);
+      await say(keepingUp, 11);
+      expect(fx.level, QualityLevel.balanced);
+      // Too much after all: down again, and left alone for two minutes.
+      await say(late, 3);
+      expect(fx.level, QualityLevel.saver);
+      await say(keepingUp, 100);
+      expect(fx.level, QualityLevel.saver);
+      await say(keepingUp, 40);
+      expect(fx.level, QualityLevel.balanced);
+    });
+  });
+
   group('what is remembered', () {
     test('the background always, the rest only when asked for', () async {
       final fx = make();
