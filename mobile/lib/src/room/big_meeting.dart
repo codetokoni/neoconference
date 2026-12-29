@@ -13,7 +13,10 @@ import 'package:flutter/widgets.dart';
 ///  * microphones: only unmuted ones, at most [maxAudio]: the meeting's
 ///    Hosts and Moderators first, then whoever spoke or unmuted last;
 ///  * cameras: only those whose tile is built, which the meeting's grid and
-///    rows do only on or near the screen ([ShownTiles]), at most [maxVideo];
+///    rows do only on or near the screen ([ShownTiles]), at most [maxVideo].
+///    The camera of whoever's shared screen is being watched comes first,
+///    within the same [maxVideo], and does not wait for a tile: Presenter
+///    View makes the tile once the camera is there ([PresenterWanted]);
 ///  * screen shares: always.
 ///
 /// And joining a meeting of 50 or more (`joinMuted`), the microphone starts
@@ -56,6 +59,7 @@ Map<String, bool> receivePlan(
   Map<String, int> liveAt = const {},
   Set<String> shown = const {},
   Set<String> priority = const {},
+  Set<String> presenters = const {},
   int audioCap = maxAudio,
   int videoCap = maxVideo,
 }) {
@@ -71,7 +75,7 @@ Map<String, bool> receivePlan(
       } else {
         mics.add(p);
       }
-    } else if (shown.contains(p.identity)) {
+    } else if (shown.contains(p.identity) || presenters.contains(p.identity)) {
       cams.add(p);
     } else {
       out[p.key] = false;
@@ -90,8 +94,16 @@ Map<String, bool> receivePlan(
     return recent(b).compareTo(recent(a));
   }
 
+  // Watching someone's screen makes their face the first camera. It says
+  // nothing about microphones.
+  int cameraOrder(PubInfo a, PubInfo b) {
+    final pa = presenters.contains(a.identity) ? 1 : 0;
+    final pb = presenters.contains(b.identity) ? 1 : 0;
+    return pa != pb ? pb - pa : order(a, b);
+  }
+
   mergeSort(mics, compare: order);
-  mergeSort(cams, compare: order);
+  mergeSort(cams, compare: cameraOrder);
   for (var i = 0; i < mics.length; i++) {
     out[mics[i].key] = i < audioCap;
   }
@@ -166,8 +178,27 @@ class ShownTiles extends ChangeNotifier {
   static final instance = ShownTiles._();
 
   final _counts = <String, int>{};
+  final _presenters = <String, int>{};
 
   Set<String> get ids => _counts.keys.toSet();
+
+  /// Whose shared screen is on the stage with a place for their face beside
+  /// it, whether or not the camera has arrived ([PresenterWanted]).
+  Set<String> get presenters => _presenters.keys.toSet();
+
+  void addPresenter(String id) {
+    final n = _presenters[id] = (_presenters[id] ?? 0) + 1;
+    if (n == 1) notifyListeners();
+  }
+
+  void removePresenter(String id) {
+    final n = (_presenters[id] ?? 0) - 1;
+    if (n > 0) {
+      _presenters[id] = n;
+    } else if (_presenters.remove(id) != null) {
+      notifyListeners();
+    }
+  }
 
   void add(String id) {
     final n = (_counts[id] ?? 0) + 1;
@@ -185,7 +216,10 @@ class ShownTiles extends ChangeNotifier {
   }
 
   @visibleForTesting
-  void clear() => _counts.clear();
+  void clear() {
+    _counts.clear();
+    _presenters.clear();
+  }
 }
 
 /// Wrap a person's tile: they count as shown while it is built.
@@ -218,6 +252,53 @@ class _ShownTileState extends State<ShownTile> {
   @override
   void dispose() {
     ShownTiles.instance.remove(widget.id);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Wrap a shared screen that has its presenter's face beside it: their
+/// camera is asked for while this is built, before there is any tile for it.
+/// A tile that waited for the camera, for a camera that waited for the tile,
+/// would never show. Null asks for nobody (the face is hidden here).
+class PresenterWanted extends StatefulWidget {
+  const PresenterWanted({super.key, required this.id, required this.child});
+
+  final String? id;
+  final Widget child;
+
+  @override
+  State<PresenterWanted> createState() => _PresenterWantedState();
+}
+
+class _PresenterWantedState extends State<PresenterWanted> {
+  void _ask(String? id) {
+    if (id != null) ShownTiles.instance.addPresenter(id);
+  }
+
+  void _letGo(String? id) {
+    if (id != null) ShownTiles.instance.removePresenter(id);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ask(widget.id);
+  }
+
+  @override
+  void didUpdateWidget(PresenterWanted old) {
+    super.didUpdateWidget(old);
+    if (old.id == widget.id) return;
+    _letGo(old.id);
+    _ask(widget.id);
+  }
+
+  @override
+  void dispose() {
+    _letGo(widget.id);
     super.dispose();
   }
 

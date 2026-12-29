@@ -16,6 +16,7 @@ import '../core/load_error.dart';
 import '../events/event.dart';
 import '../events/languages.dart' show languageFor;
 import '../groups/presence_heartbeat.dart';
+import '../meetings/presenter_view.dart' show StageMemory;
 import 'audio_routes.dart';
 import 'auto_rejoin.dart';
 import 'chat_poller.dart';
@@ -30,6 +31,7 @@ import 'plan_limit.dart';
 import 'reconnect_watchdog.dart';
 import 'big_meeting.dart';
 import 'service_full.dart';
+import 'share_flow.dart';
 import 'translation_voice.dart';
 import 'weak_link.dart';
 import '../settings/meeting_defaults.dart';
@@ -295,9 +297,19 @@ class RoomState {
     this.micLockOn = false,
     this.micAllowed = const {},
     this.micLockBusy = false,
+    this.hiddenVideos = const {},
+    this.hideSelf = false,
   });
 
   final JoinPhase phase;
+
+  /// Whose video an Owner, Host or Moderator hid from everyone (the web's
+  /// "Hide video", /api/events/hide-video), by identity. Their camera stays
+  /// on; no screen shows it.
+  final Set<String> hiddenVideos;
+
+  /// "Hide me": this person is left out of their own screen.
+  final bool hideSelf;
 
   /// This person's microphone is locked by an Owner, Host or Moderator:
   /// LiveKit lets them publish, but not the microphone (the server's
@@ -565,6 +577,8 @@ class RoomState {
     bool? micLockOn,
     Set<String>? micAllowed,
     bool? micLockBusy,
+    Set<String>? hiddenVideos,
+    bool? hideSelf,
     bool clearMessage = false,
     bool clearRecording = false,
     bool clearChatError = false,
@@ -639,6 +653,8 @@ class RoomState {
         micLockOn: micLockOn ?? this.micLockOn,
         micAllowed: micAllowed ?? this.micAllowed,
         micLockBusy: micLockBusy ?? this.micLockBusy,
+        hiddenVideos: hiddenVideos ?? this.hiddenVideos,
+        hideSelf: hideSelf ?? this.hideSelf,
       );
 }
 
@@ -1103,6 +1119,8 @@ class RoomController extends StateNotifier<RoomState> {
       liveAt: _liveAt,
       shown: ShownTiles.instance.ids,
       priority: priority,
+      // Whoever's screen is on this phone's stage: their face comes first.
+      presenters: ShownTiles.instance.presenters,
     );
     _applier.apply(targets, plan);
   }
@@ -1316,6 +1334,7 @@ class RoomController extends StateNotifier<RoomState> {
     // or moderator's menus learn the state.
     syncMicLock();
     if (state.canManage) unawaited(refreshMicLock());
+    unawaited(refreshHiddenVideos());
 
     // The owner's plan, from this device's own token: whether Record is
     // offered, and how long the meeting may run (Free 60 minutes, Starter
@@ -1474,6 +1493,10 @@ class RoomController extends StateNotifier<RoomState> {
         // The lock as it is now, which may have changed while away.
         syncMicLock();
         if (state.canManage) unawaited(refreshMicLock());
+        unawaited(refreshHiddenVideos());
+        unawaited(_shareFlow.reconnected().whenComplete(() {
+          if (!_disposed) _syncLocalMedia();
+        }));
         // Anything published while the link was down never arrived, so the
         // history is the only way back to a correct chat.
         unawaited(_loadChatHistory(merge: true));
@@ -1540,6 +1563,14 @@ class RoomController extends StateNotifier<RoomState> {
         _bump();
       })
       ..on<TrackUnsubscribedEvent>((_) => _bump())
+      // This phone's own share ended without its button: Android's own Stop
+      // or the phone locking (third_party/flutter_webrtc/LOCAL_CHANGES.md),
+      // or a moderator's lock. The rest goes as it does from the button.
+      ..on<LocalTrackUnpublishedEvent>((e) {
+        if (_disposed || e.publication.source != TrackSource.screenShareVideo) return;
+        _syncLocalMedia();
+        unawaited(_shareFlow.ended());
+      })
       ..on<TrackPublishedEvent>((_) => _bump())
       ..on<TrackUnpublishedEvent>((_) => _bump())
       ..on<ActiveSpeakersChangedEvent>((_) => _bump())
@@ -2037,6 +2068,13 @@ class RoomController extends StateNotifier<RoomState> {
       return;
     }
 
+    // A moderator hid someone's video or showed it again, as the web's
+    // HiddenVideosProvider sends it: {type: 'hidden-videos', set}.
+    if (payload['type'] == 'hidden-videos') {
+      if (payload['set'] is List) _takeHiddenVideos(payload['set'] as List);
+      return;
+    }
+
     // A host changed the meeting timer, as the web's MeetingTimer sends
     // it: {type: 'timer', state}.
     if (payload['type'] == 'timer') {
@@ -2152,7 +2190,12 @@ class RoomController extends StateNotifier<RoomState> {
     if (wantOn) unawaited(MeetingPresence.instance.begin(title: slug));
   }
 
+  /// Presses of the camera button, so that a share which is starting can
+  /// tell its own camera from one the person has since chosen.
+  int _cameraChoices = 0;
+
   Future<void> toggleCamera() async {
+    _cameraChoices++;
     // Locked and off: say why, as the Mic button does (RoomController.toggleMic).
     if (state.camLocked && !state.cameraOn) {
       state = state.copyWith(message: state.micLocked ? kMicLockedMessage : kCamLockedMessage);
@@ -2222,38 +2265,69 @@ class RoomController extends StateNotifier<RoomState> {
   /// media-projection type, and only then does the capture start. Android
   /// 14 throws out of the capture if the service does not carry that type
   /// yet, and the type cannot be claimed before consent.
-  Future<void> toggleScreenShare() async {
-    final me = room.localParticipant;
-    if (me == null) return;
-    final sharing = me.isScreenShareEnabled();
-    // Locked with the camera: no screen either. Say why instead of asking for the capture.
-    if (!sharing && (state.camLocked || camLockedBy(me.permissions))) {
-      state = state.copyWith(camLocked: true, message: state.micLocked ? kMicLockedMessage : kCamLockedMessage);
-      return;
-    }
-    try {
-      if (!sharing) {
-        if (MeetingPresence.supported) {
-          if (!await Helper.requestCapturePermission()) return; // declined
-          if (!await MeetingPresence.instance.beginScreenShare()) {
-            state = state.copyWith(
-              message: "Screen sharing couldn't start on this phone.",
-            );
-            return;
-          }
-        }
-        await me.setScreenShareEnabled(true);
-      } else {
-        await me.setScreenShareEnabled(false);
-        await MeetingPresence.instance.endScreenShare();
-      }
-    } catch (e) {
-      debugPrint('[neo-room] screen share failed: $e');
-      state = state.copyWith(message: "Screen sharing couldn't start.");
-      if (!sharing) unawaited(MeetingPresence.instance.endScreenShare());
-    }
-    _syncLocalMedia();
+  ///
+  /// The camera is left as it is, unless the person chose "Turn on camera
+  /// and share" ([withCamera]). The steps and their undoing are in
+  /// [ShareFlow]; a second tap while one is under way does nothing.
+  Future<void> toggleScreenShare({bool withCamera = false}) async {
+    if (room.localParticipant == null) return;
+    await _shareFlow.toggle(withCamera: withCamera);
+    if (!_disposed) _syncLocalMedia();
   }
+
+  late final _shareFlow = ShareFlow(
+    sharing: () => room.localParticipant?.isScreenShareEnabled() ?? false,
+    cameraOn: () => room.localParticipant?.isCameraEnabled() ?? false,
+    // Locked with the camera: no screen either.
+    locked: () => state.camLocked || camLockedBy(room.localParticipant?.permissions),
+    here: () => !_disposed && state.inRoom && room.localParticipant != null,
+    cameraChoices: () => _cameraChoices,
+    setCamera: (on) async {
+      await room.localParticipant?.setCameraEnabled(on);
+      _syncLocalMedia();
+    },
+    askConsent: () async => !MeetingPresence.supported || await Helper.requestCapturePermission(),
+    prepare: MeetingPresence.instance.beginScreenShare,
+    release: MeetingPresence.instance.endScreenShare,
+    setShare: (on) async {
+      final me = room.localParticipant;
+      await me?.setScreenShareEnabled(on);
+      // LiveKit takes the sound down only together with a picture that is
+      // still there; when Android ended the picture it would stay.
+      final sound = on ? null : me?.getTrackPublicationBySource(TrackSource.screenShareAudio);
+      if (sound != null) await me!.removePublishedTrack(sound.sid);
+    },
+    stoppedByPhone: () => Helper.screenCaptureStopped,
+    // Say why instead of asking for the capture.
+    onLocked: () =>
+        state = state.copyWith(camLocked: true, message: state.micLocked ? kMicLockedMessage : kCamLockedMessage),
+    say: (message) {
+      if (!_disposed) state = state.copyWith(message: message);
+    },
+  );
+
+  /// "Hide me" / "Show me". Only this screen changes; nothing is unpublished.
+  void toggleHideSelf() => state = state.copyWith(hideSelf: !state.hideSelf);
+
+  void _takeHiddenVideos(List<Object?> ids) {
+    if (_disposed) return;
+    state = state.copyWith(hiddenVideos: ids.whereType<String>().toSet());
+  }
+
+  /// Whose video is hidden from everyone, for someone who came in after it
+  /// was hidden or missed the message. Not known: nobody's changes.
+  Future<void> refreshHiddenVideos() async {
+    try {
+      final body = await api.get('/api/events/hide-video', {'slug': slug});
+      if (body is Map && body['hidden'] is List) _takeHiddenVideos(body['hidden'] as List);
+    } catch (e) {
+      debugPrint('[neo-room] hidden videos: $e');
+    }
+  }
+
+  /// What this viewer chose to look at (Presenter View). Here, not in the
+  /// stage, which goes away while the meeting floats or rejoins.
+  final stageMemory = StageMemory();
 
   Future<void> toggleHand() async {
     final me = room.localParticipant;

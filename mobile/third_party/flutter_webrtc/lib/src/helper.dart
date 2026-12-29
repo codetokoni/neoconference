@@ -18,6 +18,11 @@ class Helper {
   /// their own. Web is unaffected: the browser owns cursor handling there.
   static bool screenCaptureShowCursor = true;
 
+  /// Android ended the latest screen capture itself (its own "Stop", or the
+  /// phone locking), rather than the app. The track's `onEnded` says so too,
+  /// but is missed by an app that is still publishing the track then.
+  static bool screenCaptureStopped = false;
+
   /// Show/hide the broadcaster's mouse cursor in desktop screen capture.
   /// Applies to the NEXT screen share started via getDisplayMedia; an already
   /// running capture is unaffected.

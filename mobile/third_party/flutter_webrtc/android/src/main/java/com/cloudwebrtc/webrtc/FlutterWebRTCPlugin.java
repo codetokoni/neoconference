@@ -27,6 +27,8 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.embedding.engine.plugins.lifecycle.HiddenLifecycleReference;
+import com.cloudwebrtc.webrtc.video.LocalVideoTrack;
+
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodChannel;
@@ -56,6 +58,14 @@ public class FlutterWebRTCPlugin implements FlutterPlugin, ActivityAware, EventC
     }
 
     public static FlutterWebRTCPlugin sharedSingleton;
+
+    /** Told of each camera track as it is made, before Dart has it (LOCAL_CHANGES.md, 3). */
+    public interface CameraTracks {
+        /** shared: another track on a camera that is already open, sent what the first one's processors make. */
+        void onCameraTrack(LocalVideoTrack track, boolean shared);
+    }
+
+    public static volatile CameraTracks cameraTracks;
 
     public AudioProcessingController getAudioProcessingController() {
         return methodCallHandler.audioProcessingController;

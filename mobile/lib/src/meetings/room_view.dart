@@ -30,6 +30,8 @@ class PersonView {
     this.role,
     this.owner = false,
     this.camera,
+    this.videoHidden = false,
+    this.joinedAt = 0,
   });
 
   final String id;
@@ -53,6 +55,14 @@ class PersonView {
   /// when [video] is the camera (or there is none).
   final Widget? camera;
 
+  /// An Owner, Host or Moderator hid their video from everyone (the web's
+  /// "Hide video"): neither [video] nor [camera] has their face, and it is
+  /// not asked for.
+  final bool videoHidden;
+
+  /// When they came in (ms), for the order of two shares; 0 when unknown.
+  final int joinedAt;
+
   /// Their place in the row pinned at the top of everyone's meeting: 0 the
   /// Owner, 1 a Host, 2 a Moderator; null for everyone else. From the role
   /// the server puts in their metadata, so every screen agrees.
@@ -70,6 +80,23 @@ class PersonView {
         isMe: isMe,
         role: role,
         owner: owner,
+      );
+
+  /// This person while they are left out of their own screen ("Hide me") but
+  /// share theirs: the screen stays, the face goes.
+  PersonView get withoutFace => PersonView(
+        id: id,
+        name: name,
+        video: sharing ? video : null,
+        muted: muted,
+        speaking: speaking,
+        handRaised: handRaised,
+        sharing: sharing,
+        isMe: isMe,
+        role: role,
+        owner: owner,
+        videoHidden: true,
+        joinedAt: joinedAt,
       );
 
   bool get cameraOn => video != null;
@@ -147,7 +174,40 @@ class RoomView {
     this.pinnedId,
     this.timerLabel,
     this.timerUrgent = false,
+    this.shareId,
+    this.hideSelf = false,
   });
+
+  /// Whose shared screen this viewer is watching, by id; ignored once they
+  /// stop sharing. Null: the first of [sharers].
+  final String? shareId;
+
+  /// "Hide me": this person is left out of their own screen. Everyone else
+  /// sees them as before, and they stay in the count and in People.
+  final bool hideSelf;
+
+  /// Everyone sharing a screen, in the one order every screen agrees on (the
+  /// web's orderShares): staff first, then who came in first, then by id.
+  List<PersonView> get sharers => [for (final p in people) if (p.sharing) p]
+    ..sort((a, b) {
+      final byRank = (a.pinRank ?? 3).compareTo(b.pinRank ?? 3);
+      if (byRank != 0) return byRank;
+      final byTime = a.joinedAt.compareTo(b.joinedAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+
+  /// The meeting as this screen's stage shows it, watching [shareId]'s
+  /// screen: without this person when they hid themselves (their shared
+  /// screen stays).
+  RoomView onStage(String? shareId) => _withPeople(
+        !hideSelf
+            ? people
+            : [
+                for (final p in people)
+                  if (!p.isMe) p else if (p.sharing) p.withoutFace,
+              ],
+        shareId: shareId,
+      );
 
   /// The meeting timer as the header shows it ("04:59 left", "Time's up"),
   /// or null when there is none for this person to see.
@@ -223,8 +283,9 @@ class RoomView {
     if (people.isEmpty) return null;
     final pin = pinned;
     if (pin != null) return pin;
-    for (final person in people) {
-      if (person.sharing) return person;
+    final shares = sharers;
+    if (shares.isNotEmpty) {
+      return shares.firstWhere((p) => p.id == shareId, orElse: () => shares.first);
     }
     for (final person in people) {
       if (person.speaking && !person.isMe) return person;
@@ -272,13 +333,13 @@ class RoomView {
       rolePinned.isNotEmpty && _mainPeople.any((p) => !p.isMe || p.sharing);
 
   /// A shared screen is the big tile of the speaker view: someone is
-  /// sharing and nobody is pinned to the big tile on this screen.
-  bool get shareOnStage => pinned == null && people.any((p) => p.sharing);
+  /// sharing and nobody else is pinned to the big tile on this screen.
+  bool get shareOnStage => focus?.sharing ?? false;
 
   /// The meeting as the main area below the pinned row sees it.
   RoomView get mainArea => showsPinnedRow ? _withPeople(_mainPeople) : this;
 
-  RoomView _withPeople(List<PersonView> people) => RoomView(
+  RoomView _withPeople(List<PersonView> people, {String? shareId}) => RoomView(
         title: title,
         people: people,
         link: link,
@@ -297,6 +358,8 @@ class RoomView {
         pinnedId: pinnedId,
         timerLabel: timerLabel,
         timerUrgent: timerUrgent,
+        shareId: shareId ?? this.shareId,
+        hideSelf: hideSelf,
       );
 
   /// mm:ss, or h:mm:ss once it has been going that long.
@@ -321,6 +384,9 @@ class RoomActions {
     required this.leave,
     this.switchCamera,
     this.toggleScreenShare,
+    this.shareWithCamera,
+    this.toggleHideSelf,
+    this.openVideoEffects,
     this.react,
     this.enterPip,
     this.openAudioOutput,
@@ -366,6 +432,16 @@ class RoomActions {
   /// to leave the control out rather than show one that does nothing.
   final Future<void> Function()? switchCamera;
   final Future<void> Function()? toggleScreenShare;
+
+  /// Share the screen and turn the camera on with it, for someone who chose
+  /// that in so many words. [toggleScreenShare] never touches the camera.
+  final Future<void> Function()? shareWithCamera;
+
+  /// "Hide me" / "Show me": this person's own tile, on their own screen only.
+  final VoidCallback? toggleHideSelf;
+
+  /// Opens Video effects. While null the presenter bar has no button for it.
+  final VoidCallback? openVideoEffects;
   final void Function(String key)? react;
 
   /// Float the meeting into a Picture in Picture window. Null where the

@@ -532,6 +532,7 @@ public class GetUserMediaImpl {
         /* Create ScreenCapture */
         VideoTrack displayTrack = null;
         VideoCapturer videoCapturer = null;
+        final String trackId = stateProvider.getNextTrackUUID();
         videoCapturer =
                 new OrientationAwareScreenCapturer(
                         mediaProjectionData,
@@ -542,6 +543,9 @@ public class GetUserMediaImpl {
                                 // After Huawei P30 and Android 10 version test, the onstop method is called, which will not affect the next process,
                                 // and there is no need to call the resulterror method
                                 //resultError("MediaProjection.Callback()", "User revoked permission to capture the screen.", result);
+
+                                // This is the capturer's thread; mVideoCapturers belongs to the main one.
+                                new Handler(Looper.getMainLooper()).post(() -> onScreenCaptureStopped(trackId));
                             }
                         });
         if (videoCapturer == null) {
@@ -575,7 +579,6 @@ public class GetUserMediaImpl {
         videoCapturer.startCapture(info.width, info.height, info.fps);
         Log.d(TAG, "OrientationAwareScreenCapturer.startCapture: " + info.width + "x" + info.height + "@" + info.fps);
 
-        String trackId = stateProvider.getNextTrackUUID();
         mVideoCapturers.put(trackId, info);
 
         displayTrack = pcFactory.createVideoTrack(trackId, videoSource);
@@ -614,6 +617,27 @@ public class GetUserMediaImpl {
         successResult.putArray("audioTracks", audioTracks.toArrayList());
         successResult.putArray("videoTracks", videoTracks.toArrayList());
         result.success(successResult.toMap());
+    }
+
+    /**
+     * Android ended a screen capture: its own "Stop", the system, or the phone locking. Ends the
+     * capturer and tells Dart, which ends the track.
+     *
+     * When the app stopped the capture itself, removeVideoCapturer() has already forgotten it, so
+     * an onStop() that was still queued then says nothing.
+     */
+    private void onScreenCaptureStopped(String trackId) {
+        VideoCapturerInfoEx info = mVideoCapturers.get(trackId);
+        if (info == null) return;
+        try {
+            info.capturer.stopCapture();
+        } catch (InterruptedException e) {
+            Log.e(TAG, "onScreenCaptureStopped() Failed to stop video capturer");
+        }
+        ConstraintsMap params = new ConstraintsMap();
+        params.putString("event", "onScreenCaptureStopped");
+        params.putString("trackId", trackId);
+        FlutterWebRTCPlugin.sharedSingleton.sendEvent(params.toMap());
     }
 
     /**

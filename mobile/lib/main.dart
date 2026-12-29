@@ -11,6 +11,8 @@ import 'src/auth/sign_in_screen.dart';
 import 'src/core/api_client.dart';
 import 'src/core/app_update.dart' show AppUpdateGate;
 import 'src/core/client_info.dart';
+import 'src/effects/effects_preview.dart' show EffectsNotice;
+import 'src/effects/video_effects.dart';
 import 'src/events/event.dart';
 import 'src/design/brand.dart';
 import 'src/design/neo_theme.dart';
@@ -46,6 +48,9 @@ Future<void> main() async {
   await Config.load().timeout(const Duration(seconds: 1), onTimeout: () {});
   unawaited(Config.refresh());
   IncomingMeetingLinks.instance.start();
+  // The background someone uses has to be known before a camera is opened.
+  // Until this has run, every camera sends a plain picture (EffectsEngine.kt).
+  unawaited(VideoEffects.instance.start().catchError((_) {}));
   // Crash reports, so "the app keeps closing" comes with the reason.
   unawaited(CrashReports.start());
   // Group calls and meeting notices by push (Firebase), registered once
@@ -118,6 +123,8 @@ Future<void> _openRoom(
     }
   }
 
+  // The camera of the preview is let go of, so that the meeting has it.
+  await VideoEffects.instance.prepareForMeeting();
   await MeetingDefaults.setJoinMuted(!micOn);
   await MeetingDefaults.setJoinCameraOff(!cameraOn);
   if (!context.mounted) return;
@@ -193,7 +200,15 @@ class NeoConferenceApp extends ConsumerWidget {
                   .textScaler
                   .clamp(minScaleFactor: 0.85, maxScaleFactor: 1.6),
             ),
-            child: child ?? const SizedBox.shrink(),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                child ?? const SizedBox.shrink(),
+                // Over everything: with its background failed, the camera
+                // shows nobody, whichever page is open.
+                EffectsNotice(effects: ref.read(videoEffectsProvider)),
+              ],
+            ),
           ),
         );
       },
