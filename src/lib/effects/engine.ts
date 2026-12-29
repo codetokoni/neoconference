@@ -1,0 +1,472 @@
+// src/lib/effects/engine.ts
+//
+// Takes a camera and gives back the picture with the chosen effects on it.
+//
+//   camera → (find the person, find the face) → draw everything at once → out
+//
+// One engine does every effect, so changing one never switches another off,
+// and a change is drawn on the next picture without touching the camera.
+//
+// While a background is on, the camera's own picture is never sent: not while
+// the model loads, not after a camera change or reconnect, not when finding
+// the person fails. Until there is an outline for the very picture being
+// drawn, only the background goes out (with a blur: everything blurred).
+//
+// Pictures are taken one at a time and only the newest, so a slow computer
+// shows fewer pictures, never late ones.
+
+import { FaceTracker } from './faceGeometry';
+import { MAX_FACES, type FinderKind } from './finder';
+import { FinderClient } from './finderClient';
+import { dropPatches, steady } from './outline';
+import { effectsSupported, makeCanvas, pictureKey, Renderer, type Picture } from './renderer';
+import { AutoQuality, backgroundActive, effectNeeds, EFFECTS_OFF, QUALITY, type Background, type EffectNeeds, type EffectsSettings, type PerformanceMode, type QualityLevel } from './settings';
+
+export type PartState = 'off' | 'loading' | 'ready' | 'failed';
+export interface EngineStatus {
+  /** False: this browser cannot draw effects at all (no WebGL 2). */
+  supported: boolean;
+  person: PartState;
+  face: PartState;
+  picture: PartState;
+  level: QualityLevel['name'];
+}
+
+export type LoadPicture = (b: Background) => Promise<{ picture: Picture; width: number; height: number } | null>;
+
+/* Chrome and Edge hand camera pictures over directly; TypeScript does not know these yet. */
+interface TrackReader {
+  readable: ReadableStream<VideoFrame>;
+}
+type ReaderClass = new (o: { track: MediaStreamTrack; maxBufferSize?: number }) => TrackReader;
+type WriterClass = new (o: { kind: 'video' }) => MediaStreamTrack & { writable: WritableStream<VideoFrame> };
+const direct = (): { Reader: ReaderClass; Writer: WriterClass } | null => {
+  const w = globalThis as unknown as { MediaStreamTrackProcessor?: ReaderClass; MediaStreamTrackGenerator?: WriterClass };
+  return w.MediaStreamTrackProcessor && w.MediaStreamTrackGenerator && typeof VideoFrame !== 'undefined' ? { Reader: w.MediaStreamTrackProcessor, Writer: w.MediaStreamTrackGenerator } : null;
+};
+
+/** Power saving: fewer pictures. An outline is never stretched over a later picture. */
+const SAVER_EVERY_MS = 55;
+/** An answer missed now and then: the last outline is still good for this long. */
+const OUTLINE_KEEPS_MS = 90;
+/** A finder nobody needs any more is let go after this. */
+const IDLE_MS = 30_000;
+
+/** One run on one camera. Stopping or starting again makes the old one do nothing more. */
+interface Run {
+  over: boolean;
+  end: (() => void)[];
+}
+
+/** Steady beats even while the tab is in the background, where timers and frames are held back. */
+function metronome(ms: number, beat: () => void): () => void {
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${ms})`], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    URL.revokeObjectURL(url);
+    w.onmessage = beat;
+    return () => w.terminate();
+  } catch {
+    const t = setInterval(beat, ms);
+    return () => clearInterval(t);
+  }
+}
+
+export class EffectsEngine {
+  /** What others receive. Only while started with `output`. */
+  output: MediaStreamTrack | undefined;
+  status: EngineStatus = { supported: true, person: 'off', face: 'off', picture: 'off', level: 'balanced' };
+  /** Smoothed time for one picture (ms), and pictures a second. */
+  ms = 0;
+  fps = 0;
+  /** Pictures drawn since the start; tests and the panel read it. */
+  drawn = 0;
+
+  private settings: EffectsSettings = EFFECTS_OFF;
+  private mode: PerformanceMode = 'auto';
+  private auto = new AutoQuality('balanced');
+  private preview: { settings: EffectsSettings; canvas: HTMLCanvasElement } | null = null;
+  private run: Run | null = null;
+  private renderer: Renderer | null = null;
+  private rendererTries = 0;
+  private finders: Partial<Record<FinderKind, FinderClient>> = {};
+  private neededAt: Record<FinderKind, number> = { person: 0, face: 0 };
+  private tracker = new FaceTracker();
+  private lookedForFaceAt = -Infinity;
+  private mask: Uint8Array | null = null;
+  private maskAt = -Infinity;
+  private pictureLoads = new Map<string, PartState>();
+  private lastDrawAt = 0;
+  private card: HTMLCanvasElement | null = null;
+
+  constructor(
+    private readonly loadPicture: LoadPicture,
+    private readonly onStatus: (s: EngineStatus) => void = () => {},
+  ) {}
+
+  /* ---- choices ---- */
+
+  setSettings(s: EffectsSettings): void {
+    this.settings = s;
+    this.warm();
+  }
+
+  setMode(m: PerformanceMode): void {
+    this.mode = m;
+    if (m === 'auto') this.auto = new AutoQuality('balanced');
+    this.say({ level: this.level().name });
+  }
+
+  /** Draws `settings` on `canvas` too, for this person's eyes only. Null puts it away. */
+  setPreview(settings: EffectsSettings | null, canvas?: HTMLCanvasElement | null): void {
+    this.preview = settings && canvas ? { settings, canvas } : null;
+    if (!this.preview) this.forgetPictures();
+    this.warm();
+  }
+
+  /** After a failure: everything that failed is started afresh. */
+  retry(): void {
+    for (const k of ['person', 'face'] as const) {
+      if (this.finders[k]?.state !== 'failed') continue;
+      this.finders[k]!.close();
+      delete this.finders[k];
+    }
+    this.pictureLoads.forEach((s, k) => s === 'failed' && this.pictureLoads.delete(k));
+    if (this.renderer?.lost) this.dropRenderer();
+    this.rendererTries = 0;
+    this.say({ supported: true });
+    this.warm();
+  }
+
+  private level(): QualityLevel {
+    return QUALITY[this.mode === 'auto' ? this.auto.level : this.mode];
+  }
+
+  /** Everything either picture needs. */
+  private needs(): EffectNeeds {
+    const a = this.output ? effectNeeds(this.settings) : { any: false, face: false, person: false };
+    const b = this.preview ? effectNeeds(this.preview.settings) : { any: false, face: false, person: false };
+    return { any: a.any || b.any || !!this.preview, face: a.face || b.face, person: a.person || b.person };
+  }
+
+  private say(change: Partial<EngineStatus>): void {
+    const next = { ...this.status, ...change };
+    if (JSON.stringify(next) === JSON.stringify(this.status)) return;
+    this.status = next;
+    this.onStatus(next);
+  }
+
+  /** Starts what the choices need as soon as they are made, not at the next picture. */
+  private warm(): void {
+    if (!this.run) return;
+    const needs = this.needs();
+    const now = performance.now();
+    for (const k of ['person', 'face'] as const) {
+      if (needs[k]) {
+        this.neededAt[k] = now;
+        this.finders[k] ??= new FinderClient(k, () => this.tell());
+      } else if (this.finders[k] && now - this.neededAt[k] > IDLE_MS) {
+        this.finders[k]!.close();
+        delete this.finders[k];
+      }
+    }
+    this.picture(this.settings.background);
+    if (this.preview) this.picture(this.preview.settings.background);
+    this.tell(needs);
+  }
+
+  private tell(needs = this.needs()): void {
+    const state = (k: FinderKind): PartState => (needs[k] ? (this.finders[k]?.state ?? 'loading') : 'off');
+    const bg = this.preview?.settings.background ?? this.settings.background;
+    const picture = bg.type === 'preset' || bg.type === 'custom' ? (this.pictureLoads.get(pictureKey(bg)) ?? 'loading') : 'off';
+    this.say({ person: state('person'), face: state('face'), picture, level: this.level().name });
+  }
+
+  private picture(bg: Background): void {
+    if (bg.type !== 'preset' && bg.type !== 'custom') return;
+    const key = pictureKey(bg);
+    const state = this.pictureLoads.get(key);
+    if (state === 'loading' || state === 'failed' || (state === 'ready' && this.renderer?.hasPicture(key))) return;
+    if (!this.renderer || this.renderer.lost) return;
+    this.pictureLoads.set(key, 'loading');
+    const renderer = this.renderer;
+    this.loadPicture(bg)
+      .then((p) => {
+        if (!p) throw new Error('no picture');
+        if (this.renderer !== renderer || renderer.lost) return void this.pictureLoads.delete(key);
+        renderer.setPicture(key, p.picture, p.width, p.height);
+        this.pictureLoads.set(key, 'ready');
+      })
+      .catch((e) => {
+        console.warn('[effects] background picture:', e);
+        this.pictureLoads.set(key, 'failed');
+      })
+      .finally(() => this.tell());
+  }
+
+  /** Trying ten backgrounds must not leave ten in the graphics memory. */
+  private forgetPictures(): void {
+    const bg = this.settings.background;
+    const key = bg.type === 'preset' || bg.type === 'custom' ? pictureKey(bg) : '';
+    this.renderer?.keepPictures(new Set([key]));
+    Array.from(this.pictureLoads.keys()).forEach((k) => k !== key && this.pictureLoads.get(k) === 'ready' && this.pictureLoads.delete(k));
+  }
+
+  /* ---- running ---- */
+
+  /**
+   * Starts on a camera (again, after a change). Never throws and never waits
+   * for a model: with `output`, others get the protected picture from the
+   * first one on.
+   */
+  start(track: MediaStreamTrack, o: { output: boolean }): void {
+    this.halt();
+    const run: Run = { over: false, end: [] };
+    this.run = run;
+    this.mask = null;
+    this.maskAt = -Infinity;
+    this.tracker.reset();
+    this.lookedForFaceAt = -Infinity;
+    this.ensureRenderer();
+    const d = direct();
+    if (d) this.runDirect(run, track, o.output, d);
+    else this.runCanvas(run, track, o.output);
+    this.warm();
+  }
+
+  private halt(): void {
+    const run = this.run;
+    this.run = null;
+    if (run) {
+      run.over = true;
+      run.end.forEach((f) => {
+        try {
+          f();
+        } catch {
+          /* already gone */
+        }
+      });
+    }
+    this.output?.stop();
+    this.output = undefined;
+  }
+
+  stop(): void {
+    this.halt();
+    for (const k of ['person', 'face'] as const) {
+      this.finders[k]?.close();
+      delete this.finders[k];
+    }
+    this.dropRenderer();
+    this.rendererTries = 0;
+    this.mask = null;
+    this.tracker.reset();
+    this.fps = this.ms = this.drawn = 0;
+    this.say({ person: 'off', face: 'off', picture: 'off' });
+  }
+
+  private runDirect(run: Run, track: MediaStreamTrack, output: boolean, d: { Reader: ReaderClass; Writer: WriterClass }): void {
+    let writer: WritableStreamDefaultWriter<VideoFrame> | null = null;
+    if (output) {
+      const out = new d.Writer({ kind: 'video' });
+      this.output = out;
+      writer = out.writable.getWriter();
+      run.end.push(() => void writer!.close().catch(() => {}));
+    }
+    if (track.readyState === 'ended') return;
+    const reader = new d.Reader({ track, maxBufferSize: 1 }).readable.getReader();
+    run.end.push(() => void reader.cancel().catch(() => {}));
+    void (async () => {
+      for (;;) {
+        const { value: frame, done } = await reader.read();
+        if (done || !frame) return;
+        try {
+          if (run.over) return;
+          const size = [frame.displayWidth, frame.displayHeight] as const;
+          const drawn = await this.process(run, frame, ...size);
+          if (run.over) return;
+          if (drawn && writer) {
+            const o = { timestamp: frame.timestamp ?? undefined, duration: frame.duration ?? undefined, alpha: 'discard' as const };
+            await writer.write(drawn === 'as it is' ? frame.clone() : new VideoFrame(drawn as CanvasImageSource, o as VideoFrameInit));
+          }
+          if (drawn) this.showPreview();
+        } catch (e) {
+          if (run.over) return;
+          console.warn('[effects] one picture failed:', e);
+          await new Promise((r) => setTimeout(r, 50));
+        } finally {
+          frame.close();
+        }
+      }
+    })().catch((e) => !run.over && console.warn('[effects] reading the camera ended:', e));
+  }
+
+  /** Safari and Firefox: the camera in a hidden video, the result on a canvas that is sent. */
+  private runCanvas(run: Run, track: MediaStreamTrack, output: boolean): void {
+    let ctx: CanvasRenderingContext2D | null = null;
+    if (output) {
+      const canvas = document.createElement('canvas');
+      const { width, height } = track.getSettings();
+      canvas.width = width || 640;
+      canvas.height = height || 360;
+      ctx = canvas.getContext('2d', { alpha: false });
+      // Something to send at once: a plain dark picture, never the camera's.
+      ctx?.fillRect(0, 0, canvas.width, canvas.height);
+      this.output = canvas.captureStream(30).getVideoTracks()[0];
+    }
+    if (track.readyState === 'ended') return;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = new MediaStream([track]);
+    const play = () => void video.play().catch(() => {});
+    play();
+    let busy = false;
+    let last = -1;
+    run.end.push(
+      metronome(33, () => {
+        if (busy || run.over) return;
+        if (video.paused) play();
+        if (video.readyState < 2 || !video.videoWidth || video.currentTime === last) return;
+        last = video.currentTime;
+        busy = true;
+        this.process(run, video, video.videoWidth, video.videoHeight)
+          .then((drawn) => {
+            if (!drawn || run.over) return;
+            if (ctx) {
+              const from = drawn === 'as it is' ? video : (drawn as HTMLCanvasElement);
+              const [w, h] = drawn === 'as it is' ? [video.videoWidth, video.videoHeight] : [from.width, from.height];
+              if (ctx.canvas.width !== w || ctx.canvas.height !== h) Object.assign(ctx.canvas, { width: w, height: h });
+              ctx.drawImage(from, 0, 0, w, h);
+            }
+            this.showPreview();
+          })
+          .catch((e) => console.warn('[effects] one picture failed:', e))
+          .finally(() => (busy = false));
+      }),
+      () => {
+        video.pause();
+        video.srcObject = null;
+      },
+    );
+  }
+
+  /* ---- one picture ---- */
+
+  private ensureRenderer(): Renderer | null {
+    if (this.renderer && !this.renderer.lost) return this.renderer;
+    if (this.renderer) this.dropRenderer();
+    if (this.rendererTries >= 5 || !effectsSupported()) {
+      this.say({ supported: false });
+      return null;
+    }
+    this.rendererTries++;
+    try {
+      this.renderer = new Renderer();
+    } catch (e) {
+      console.warn('[effects] cannot draw here:', e);
+      return this.ensureRenderer();
+    }
+    this.warm();
+    return this.renderer;
+  }
+
+  private dropRenderer(): void {
+    this.renderer?.destroy();
+    this.renderer = null;
+    this.pictureLoads.clear();
+  }
+
+  /** Where nothing can be drawn, a protected background is a plain dark card. */
+  private plainCard(w: number, h: number): HTMLCanvasElement {
+    const c = (this.card ??= document.createElement('canvas'));
+    if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#0e131f';
+    x.fillRect(0, 0, w, h);
+    return c;
+  }
+
+  /** The canvas to send, the camera's own picture when nothing is on, or null to skip this one. */
+  private async process(run: Run, picture: VideoFrame | HTMLVideoElement, width: number, height: number): Promise<Picture | 'as it is' | null> {
+    const began = performance.now();
+    this.warm();
+    const needs = this.needs();
+    if (!needs.any) return 'as it is';
+    const level = this.level();
+    if (level.name === 'saver' && began - this.lastDrawAt < SAVER_EVERY_MS) return null;
+    const dt = Math.min(200, began - this.lastDrawAt);
+
+    const finding: Promise<unknown>[] = [];
+    if (needs.person && this.finders.person?.state === 'ready') finding.push(this.findPerson(picture, began));
+    if (needs.face && this.finders.face?.state === 'ready' && began - this.lookedForFaceAt >= level.faceEveryMs) {
+      this.lookedForFaceAt = began;
+      finding.push(this.findFaces(picture, width, height, began));
+    }
+    await Promise.all(finding);
+    if (run.over) return null;
+
+    const renderer = this.ensureRenderer();
+    const protect = backgroundActive(this.settings.background);
+    if (!renderer) return protect ? this.plainCard(width, height) : 'as it is';
+    // By the shorter side: a phone held upright is not made smaller for being tall.
+    const k = Math.min(1, level.maxHeight / Math.min(width, height));
+    renderer.load(picture, Math.round((width * k) / 2) * 2, Math.round((height * k) / 2) * 2);
+    const now = performance.now();
+    // Nothing older than this very picture, but for a rare missed answer.
+    const outlined = !!this.mask && began - this.maskAt <= OUTLINE_KEEPS_MS;
+    renderer.setPerson(outlined ? this.mask : null, this.maskW, this.maskH);
+    renderer.setFaces(this.tracker.at(now, dt, level.faceEveryMs));
+    this.coverNow = !outlined;
+    this.levelNow = level;
+    if (this.output) renderer.draw(this.settings, { cover: protect && !outlined, now, fullSkin: level.fullSkin });
+    if (renderer.lost) return null;
+
+    this.drawn++;
+    const took = performance.now() - began;
+    this.ms = this.drawn > 10 ? this.ms * 0.92 + took * 0.08 : took;
+    const gap = now - this.lastDrawAt;
+    if (this.lastDrawAt && gap < 2000) this.fps = this.fps ? this.fps * 0.92 + (1000 / gap) * 0.08 : 1000 / gap;
+    this.lastDrawAt = now;
+    // Not the first few: loading the drawing programs says nothing about the rest.
+    if (this.mode === 'auto' && this.drawn > 20 && this.auto.sample(this.ms, now)) this.say({ level: this.auto.level });
+    return renderer.canvas as Picture;
+  }
+  private coverNow = false;
+  private levelNow: QualityLevel = QUALITY.balanced;
+  private maskW = 0;
+  private maskH = 0;
+
+  /** After what is sent has been taken from the canvas, the same picture with the draft. */
+  private showPreview(): void {
+    const p = this.preview;
+    const r = this.renderer;
+    if (!p || !r || r.lost) return;
+    r.draw(p.settings, { cover: backgroundActive(p.settings.background) && this.coverNow, now: performance.now(), fullSkin: this.levelNow.fullSkin });
+    const from = r.canvas;
+    if (p.canvas.width !== from.width || p.canvas.height !== from.height) Object.assign(p.canvas, { width: from.width, height: from.height });
+    p.canvas.getContext('2d')?.drawImage(from as CanvasImageSource, 0, 0);
+  }
+
+  private async findPerson(picture: VideoFrame | HTMLVideoElement, now: number): Promise<void> {
+    const small = await createImageBitmap(picture, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium' });
+    const r = await this.finders.person?.find(small, now);
+    if (r?.kind !== 'person') return;
+    const next = r.mask;
+    dropPatches(next, r.width, r.height);
+    if (this.mask && now - this.maskAt < 200) steady(next, this.mask);
+    this.mask = next;
+    this.maskW = r.width;
+    this.maskH = r.height;
+    this.maskAt = now;
+  }
+
+  private async findFaces(picture: VideoFrame | HTMLVideoElement, width: number, height: number, now: number): Promise<void> {
+    const k = Math.min(1, 480 / Math.max(width, height));
+    const small = await createImageBitmap(picture, { resizeWidth: Math.round(width * k), resizeHeight: Math.round(height * k), resizeQuality: 'medium' });
+    const r = await this.finders.face?.find(small, now);
+    if (r?.kind === 'face') this.tracker.update(r.points, Math.min(MAX_FACES, r.faces), now);
+  }
+}
+
+export { makeCanvas };

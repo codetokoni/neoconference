@@ -6,6 +6,8 @@ import {
   floatRect,
   FLOAT_DEFAULT,
   FLOAT_MARGIN,
+  CLEARED_BY_TILE_MS,
+  LET_GO_MS,
   newStageMemory,
   nextStage,
   orderShares,
@@ -156,4 +158,45 @@ test("a stored layout that makes no sense is the ordinary one", () => {
     split: SPLIT_MAX,
     float: { x: 1, y: 1, w: 0.08, shape: "rounded" },
   });
+});
+
+test("LiveKit letting go of a share that ended is not this viewer going back to the gallery", () => {
+  // The enlarged tile is cleared as the share goes: `focus` is null before or together with it.
+  const [a, b] = [share("a"), share("b")];
+  const ben = { identity: "ben", source: "camera" as const };
+  const m = newStageMemory();
+  nextStage(m, { shares: [a], focus: ben, canShow: anyone, now: 0 });
+  nextStage(m, { shares: [a, b], focus: watching(a), canShow: anyone, now: 1 });
+  expect(nextStage(m, { shares: [b], focus: null, canShow: anyone, now: 2 })).toEqual({ to: "share", sid: b.sid });
+  nextStage(m, { shares: [b], focus: watching(b), canShow: anyone, now: 3 });
+  expect(nextStage(m, { shares: [b], focus: null, canShow: anyone, now: 1000 })).toEqual({ to: "stay" });
+  expect(nextStage(m, { shares: [], focus: null, canShow: anyone, now: 1040 })).toEqual({ to: "pin", pin: ben });
+  // Dropped and back with a reconnect: watched again.
+  const n = newStageMemory();
+  nextStage(n, { shares: [a], focus: watching(a), canShow: anyone, now: 0 });
+  expect(nextStage(n, { shares: [], focus: null, canShow: anyone, now: 1 })).toEqual({ to: "gallery" });
+  const again = { ...a, sid: "scr_a2" };
+  expect(nextStage(n, { shares: [again], focus: null, canShow: anyone, now: 2000 })).toEqual({ to: "share", sid: "scr_a2" });
+  // Gone back to the gallery, and the share ends later: the gallery stays.
+  const g = newStageMemory();
+  nextStage(g, { shares: [a, b], focus: watching(a), canShow: anyone, now: 0 });
+  nextStage(g, { shares: [a, b], focus: null, canShow: anyone, now: 10 });
+  expect(nextStage(g, { shares: [b], focus: null, canShow: anyone, now: 10 + LET_GO_MS + 1 })).toEqual({ to: "stay" });
+});
+
+test("the ended share's tile clearing the stage does not undo what took over; a person going back to the gallery does", () => {
+  const [a, b] = [share("a"), share("b")];
+  const m = newStageMemory();
+  nextStage(m, { shares: [a, b], focus: watching(a), canShow: anyone, now: 0 });
+  expect(nextStage(m, { shares: [b], focus: watching(a), canShow: anyone, now: 100 })).toEqual({ to: "share", sid: b.sid });
+  expect(nextStage(m, { shares: [b], focus: watching(b), canShow: anyone, now: 105 })).toEqual({ to: "stay" });
+  expect(nextStage(m, { shares: [b], focus: null, canShow: anyone, now: 111 })).toEqual({ to: "share", sid: b.sid });
+  nextStage(m, { shares: [b], focus: watching(b), canShow: anyone, now: 115 });
+  // Once, and only in that instant.
+  expect(nextStage(m, { shares: [b], focus: null, canShow: anyone, now: 130 })).toEqual({ to: "stay" });
+  const g = newStageMemory();
+  nextStage(g, { shares: [a, b], focus: watching(a), canShow: anyone, now: 0 });
+  nextStage(g, { shares: [b], focus: watching(a), canShow: anyone, now: 100 });
+  nextStage(g, { shares: [b], focus: watching(b), canShow: anyone, now: 105 });
+  expect(nextStage(g, { shares: [b], focus: null, canShow: anyone, now: 100 + CLEARED_BY_TILE_MS + 1 })).toEqual({ to: "stay" });
 });

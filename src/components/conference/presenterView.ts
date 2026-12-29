@@ -53,6 +53,10 @@ export function orderShares(shares: readonly ShareInfo[], ownerUserId?: string |
 
 /** How long a dropped share may take to come back and still be the same one. */
 export const SAME_SHARE_MS = 20_000;
+/** A share ending this soon after the stage let go of it was being watched until it ended. */
+export const LET_GO_MS = 1_500;
+/** The ended share's tile may clear the stage just after the next thing took it; no person is this quick. */
+export const CLEARED_BY_TILE_MS = 400;
 
 export interface StageMemory {
   /** The shares there were last time: sid → identity. */
@@ -61,9 +65,13 @@ export interface StageMemory {
   dismissed: Map<string, number>;
   /** What was enlarged before a share took its place. */
   before: Pin | null;
+  /** The share enlarged until now or a moment ago, and since when it is not (null: it still is). */
+  watched: { share: Pin; leftAt: number | null } | null;
+  /** What took over from a share that ended, and when. */
+  next: { move: StageMove; at: number } | null;
 }
 
-export const newStageMemory = (): StageMemory => ({ known: new Map(), dismissed: new Map(), before: null });
+export const newStageMemory = (): StageMemory => ({ known: new Map(), dismissed: new Map(), before: null, watched: null, next: null });
 
 export type StageMove = { to: 'stay' } | { to: 'share'; sid: string } | { to: 'pin'; pin: Pin } | { to: 'gallery' };
 
@@ -86,7 +94,35 @@ export function nextStage(
   const ordered = orderShares(shares, ownerUserId);
   const bySid = new Set(shares.map((s) => s.sid));
   const hadShares = memory.known.size > 0;
-  const watching = focus?.source === 'screen_share' ? focus : null;
+  const next = memory.next;
+  if (next && !focus && now - next.at <= CLEARED_BY_TILE_MS) {
+    memory.next = null;
+    const { move } = next;
+    const still = move.to === 'share' ? bySid.has(move.sid) : move.to === 'pin' && canShow(move.pin);
+    if (still) {
+      memory.known = new Map(shares.map((s) => [s.sid, s.identity]));
+      return move;
+    }
+  }
+  const takeOver = (move: StageMove): StageMove => {
+    memory.next = move.to === 'gallery' ? null : { move, at: now };
+    return move;
+  };
+
+  let watching = focus?.source === 'screen_share' ? focus : null;
+  // LiveKit's tile lets go of a share the moment it stops arriving, a little
+  // before the share leaves the list. An empty stage is "back to the gallery"
+  // only if that share goes on; if it ends at once, it was still watched.
+  if (watching) memory.watched = { share: watching, leftAt: null };
+  else if (focus) memory.watched = null;
+  else if (memory.watched) {
+    memory.watched.leftAt ??= now;
+    if (now - memory.watched.leftAt > LET_GO_MS) memory.watched = null;
+    else if (!bySid.has(memory.watched.share.sid ?? '')) {
+      watching = memory.watched.share;
+      memory.watched = null;
+    }
+  }
 
   // Shares that ended while this viewer was looking at something else: if
   // the same person's comes straight back (a reconnect), it is not news.
@@ -102,11 +138,12 @@ export function nextStage(
     if (watching.sid && bySid.has(watching.sid)) return { to: 'stay' };
     // It ended. The same presenter's new one first (republished), then
     // another that is on, then what was here before.
-    const next = ordered.find((s) => s.identity === watching.identity) ?? ordered[0];
-    if (next) return { to: 'share', sid: next.sid };
+    const ended = watching.identity;
+    const other = ordered.find((s) => s.identity === ended) ?? ordered[0];
+    if (other) return takeOver({ to: 'share', sid: other.sid });
     const before = memory.before;
     memory.before = null;
-    return before && canShow(before) ? { to: 'pin', pin: before } : { to: 'gallery' };
+    return takeOver(before && canShow(before) ? { to: 'pin', pin: before } : { to: 'gallery' });
   }
 
   // Not watching a share: only the first new one takes the stage. While

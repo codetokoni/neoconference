@@ -1,0 +1,309 @@
+import { expect, test } from "@playwright/test";
+import { openBench, startBench, type Bench } from "./effectsHarness";
+import type { Fx } from "./effectsPage";
+
+/**
+ * Video Effects, checked on the picture that would be sent (effectsPage.ts
+ * reads the outgoing track). The drawn person stands in front of a wall of two
+ * colours nobody has, so any of the room getting out is counted.
+ */
+
+type W = { __fx: Fx };
+let bench: Bench;
+test.describe.configure({ mode: "parallel" });
+// With the graphics card where there is one, as people's browsers have.
+test.use({ video: "off", trace: "off", launchOptions: { args: process.platform === "win32" ? ["--use-angle=d3d11", "--enable-gpu"] : [] } });
+test.beforeEach(async ({ page }) => {
+  bench = await startBench();
+  await openBench(page, bench);
+});
+test.afterEach(async () => bench.close());
+
+/** The edge of the outline is soft, so a little of what touches the person shows. */
+const EDGE = 0.05;
+
+test.describe("a protected background", () => {
+  test("no picture with the room in it goes out, from the first one on", async ({ page }) => {
+    const r = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      const cam = f.camera();
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+      e.start(cam.track, { output: true });
+      const w = f.watch(e.output!);
+      await f.until(() => w.seen.length > 0);
+      const loading = e.status.person;
+      await f.until(() => e.status.person === "ready");
+      const before = w.seen.length;
+      await f.settle(w, 1000, 12);
+      const walls = w.seen.map((s) => s.wall);
+      const face = f.average(w.last, 0.5, 0.42);
+      return { loading, before, first: Math.max(...walls.slice(0, before)), after: Math.max(...walls.slice(before)), n: walls.length, face, corner: f.average(w.last, 0.05, 0.1) };
+    });
+    // Pictures were sent while the model was still loading, and none had the room in it.
+    expect(r.loading).toBe("loading");
+    expect(r.before).toBeGreaterThan(0);
+    expect(r.first).toBe(0);
+    expect(r.after).toBeLessThan(EDGE);
+    expect(r.n - r.before).toBeGreaterThan(8);
+    // And then the person, on the chosen colour.
+    expect(r.face[0]).toBeGreaterThan(r.face[2] + 40);
+    [14, 116, 144].forEach((v, i) => expect(Math.abs(r.corner[i] - v)).toBeLessThan(6));
+  });
+
+  test("nor after the camera is changed, or in the way other browsers do it", async ({ page }) => {
+    const r = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      const s = f.merge({ background: { type: "preset", key: "boardroom" } });
+      const out: number[] = [];
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(s);
+      const go = async (person: boolean) => {
+        const cam = f.camera({ person });
+        e.start(cam.track, { output: true });
+        const w = f.watch(e.output!);
+        await f.until(() => w.seen.length > 12);
+        out.push(Math.max(...w.seen.map((x) => x.wall)));
+        cam.stop();
+      };
+      await go(true);
+      await f.until(() => e.status.person === "ready");
+      await go(false);
+      await go(true);
+      // Safari and Firefox have neither of these.
+      const g = globalThis as unknown as Record<string, unknown>;
+      const [P, G] = [g.MediaStreamTrackProcessor, g.MediaStreamTrackGenerator];
+      g.MediaStreamTrackGenerator = undefined;
+      await go(true);
+      g.MediaStreamTrackGenerator = G;
+      return { out, had: !!P };
+    });
+    expect(r.had).toBe(true);
+    expect(r.out).toHaveLength(4);
+    r.out.forEach((w) => expect(w).toBeLessThan(EDGE));
+  });
+
+  test("when the person cannot be found, only the background goes out, and trying again works", async ({ page }) => {
+    bench.broken.push("selfie_segmenter");
+    const r = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      const cam = f.camera();
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(f.merge({ background: { type: "blur", amount: 25 }, lenses: { scene: "hearts" } as never }));
+      e.start(cam.track, { output: true });
+      const w = f.watch(e.output!);
+      await f.until(() => e.status.person === "failed");
+      const n = w.seen.length;
+      await f.settle(w, 600, 8);
+      // Blurred beyond knowing: the face is as blurred as the wall.
+      return { more: w.seen.length - n, wall: Math.max(...w.seen.map((x) => x.wall)) };
+    });
+    expect(r.more).toBeGreaterThan(5);
+    expect(r.wall).toBe(0);
+    bench.broken.length = 0;
+    const again = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      const cam = f.camera();
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+      e.start(cam.track, { output: true });
+      e.retry();
+      await f.until(() => e.status.person === "ready");
+      return e.status.person;
+    });
+    expect(again).toBe("ready");
+  });
+
+  test("a browser that cannot draw sends a plain card, not the camera", async ({ page }) => {
+    const r = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      for (const C of [HTMLCanvasElement, OffscreenCanvas]) {
+        const real = C.prototype.getContext as (...a: unknown[]) => unknown;
+        (C.prototype as unknown as Record<string, unknown>).getContext = function (this: unknown, kind: string, ...a: unknown[]) {
+          return kind === "webgl2" ? null : real.call(this, kind, ...a);
+        };
+      }
+      const cam = f.camera();
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(f.merge({ background: { type: "blur", amount: 55 } }));
+      e.start(cam.track, { output: true });
+      const w = f.watch(e.output!);
+      await f.until(() => w.seen.length > 5);
+      return { supported: e.status.supported, wall: Math.max(...w.seen.map((x) => x.wall)), face: f.average(w.last, 0.5, 0.42) };
+    });
+    expect(r.supported).toBe(false);
+    expect(r.wall).toBe(0);
+    expect(Math.max(...r.face)).toBeLessThan(50);
+  });
+
+  test("a blur is as strong at every quality", async ({ page }) => {
+    const r = await page.evaluate(async () => {
+      const { __fx: f } = window as unknown as W;
+      const cam = f.camera({ person: false }, 1280, 720);
+      const e = new f.EffectsEngine(f.pictures as never);
+      e.setSettings(f.merge({ background: { type: "blur", amount: 55 } }));
+      e.start(cam.track, { output: true });
+      const w = f.watch(e.output!);
+      await f.until(() => e.status.person === "ready");
+      /** How different neighbouring squares of the wall still are, 0–255. */
+      const contrast = () => {
+        const c = w.last;
+        const cell = 1 / 12;
+        const a = f.average(c, (5.5 * cell * 9) / 16, 5.5 * cell);
+        const b = f.average(c, (6.5 * cell * 9) / 16, 5.5 * cell);
+        return Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      };
+      const out: Record<string, number> = {};
+      for (const m of ["high", "balanced", "saver"] as const) {
+        e.setMode(m);
+        await f.settle(w);
+        out[m] = contrast();
+      }
+      e.setSettings(f.merge({ background: { type: "blur", amount: 25 } }));
+      await f.settle(w);
+      out.light = contrast();
+      return out;
+    });
+    // Squares of a twelfth of the picture: gone at medium, still there at light.
+    for (const m of ["high", "balanced", "saver"]) expect(r[m], m).toBeLessThan(40);
+    expect(Math.max(r.high, r.balanced, r.saver) - Math.min(r.high, r.balanced, r.saver)).toBeLessThan(12);
+    expect(r.light).toBeGreaterThan(r.saver + 30);
+  });
+});
+
+test("a face that cannot be followed takes only the makeup and lenses away", async ({ page }) => {
+  bench.broken.push("face_landmarker");
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera();
+    const e = new f.EffectsEngine(f.pictures as never);
+    e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" }, lenses: { eyes: "sunglasses" } as never, look: { id: "mono", amount: 100 } }));
+    e.start(cam.track, { output: true });
+    const w = f.watch(e.output!);
+    await f.until(() => e.status.face === "failed" && e.status.person === "ready");
+    await f.settle(w);
+    return { corner: f.average(w.last, 0.05, 0.1), face: f.average(w.last, 0.5, 0.42) };
+  });
+  // The background and the colour look go on.
+  expect(r.corner[2]).toBeGreaterThan(r.corner[0] + 80);
+  expect(Math.max(...r.face) - Math.min(...r.face)).toBeLessThan(6);
+  expect(r.face[0]).toBeGreaterThan(80);
+});
+
+test("choices change on the same track, and lipstick stays off the teeth", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera({ mouthOpen: 1 }, 960, 540);
+    const e = new f.EffectsEngine(f.pictures as never);
+    const off = f.merge({ touchUp: { exposure: 51 } as never });
+    e.setSettings(off);
+    e.start(cam.track, { output: true });
+    const id = e.output!.id;
+    const w = f.watch(e.output!);
+    // Of the drawn face: x, y in its own units (drawnPerson.ts).
+    const at = (x: number, y: number) => f.average(w.last, 0.5 + (x * 0.5 * 9) / 16, 0.45 + y * 0.5, 0.004);
+    const read = () => ({ lip: at(0, 0.253), teeth: at(0, 0.3), forehead: at(0, -0.3) });
+    await f.settle(w);
+    const bare = read();
+    e.setSettings(f.merge({ makeup: { lipstick: { shade: "red", amount: 100 } } as never }));
+    await f.until(() => e.status.face === "ready");
+    await f.settle(w, 900, 10);
+    const made = read();
+    e.setSettings(off);
+    await f.settle(w);
+    return { bare, made, back: read(), same: e.output!.id === id };
+  });
+  const moved = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  expect(r.same).toBe(true);
+  // Redder than it was, next to its own green and blue.
+  expect(r.made.lip[0] - r.made.lip[1]).toBeGreaterThan(r.bare.lip[0] - r.bare.lip[1] + 25);
+  expect(moved(r.made.teeth, r.bare.teeth)).toBeLessThan(14);
+  expect(moved(r.made.forehead, r.bare.forehead)).toBeLessThan(5);
+  expect(moved(r.back.lip, r.bare.lip)).toBeLessThan(5);
+});
+
+test("touch up does not whiten: every skin tone keeps its own colour", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera({}, 960, 540);
+    const e = new f.EffectsEngine(f.pictures as never);
+    const none = f.merge({ look: { id: "natural", amount: 1 } });
+    e.setSettings(none);
+    e.start(cam.track, { output: true });
+    const w = f.watch(e.output!);
+    const cheek = () => f.average(w.last, 0.5 + (0.2 * 0.5 * 9) / 16, 0.45 + 0.02 * 0.5, 0.02);
+    const out: { skin: string; preset: string; before: number[]; after: number[] }[] = [];
+    for (const skin of ["#f1cdb4", "#c98f6b", "#8a5a3c", "#4a2e20"]) {
+      cam.set({ skin });
+      e.setSettings(none);
+      await f.settle(w, 300);
+      const before = cheek();
+      for (const [preset, touchUp, foundation] of [
+        ["Professional", { smooth: 35, blemish: 35, light: 30, underEye: 35, sharpness: 20 }, 0],
+        ["Soft Touch + foundation", { smooth: 55, blemish: 45, light: 20, underEye: 30, glow: 25 }, 100],
+      ] as const) {
+        e.setSettings(f.merge({ touchUp: touchUp as never, makeup: { foundation } as never }));
+        await f.until(() => e.status.face === "ready");
+        await f.settle(w, 500, 8);
+        out.push({ skin, preset, before, after: cheek() });
+      }
+    }
+    return out;
+  });
+  expect(r).toHaveLength(8);
+  for (const { skin, preset, before, after } of r) {
+    const sum = (v: number[]) => v[0] + v[1] + v[2];
+    const why = `${skin} ${preset}: ${before.map(Math.round)} → ${after.map(Math.round)}`;
+    // Lit a little; never to another tone.
+    expect(sum(after) / sum(before), why).toBeGreaterThan(0.93);
+    expect(sum(after) / sum(before), why).toBeLessThan(1.22);
+    // The balance of red, green and blue is the person's own.
+    before.forEach((v, i) => expect(Math.abs(after[i] / sum(after) - v / sum(before)), why).toBeLessThan(0.025));
+  }
+});
+
+test("nothing chosen: the camera goes out as it is, and no model is fetched", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera();
+    const e = new f.EffectsEngine(f.pictures as never);
+    e.setSettings(f.EFFECTS_OFF);
+    e.start(cam.track, { output: true });
+    const w = f.watch(e.output!);
+    await f.until(() => w.seen.length > 5);
+    const wall = w.seen[5].wall;
+    e.setSettings(f.merge({ look: { id: "cool", amount: 100 } }));
+    await f.wait(300);
+    return wall;
+  });
+  expect(r).toBeGreaterThan(0.3);
+  expect(bench.asked.filter((a) => /models|mediapipe|worker/.test(a))).toEqual([]);
+});
+
+test("a private preview is drawn from the draft, and is never what is sent", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera();
+    const e = new f.EffectsEngine(f.pictures as never);
+    e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+    e.start(cam.track, { output: true });
+    const w = f.watch(e.output!);
+    const mine = document.createElement("canvas");
+    e.setPreview(f.merge({ background: { type: "colour", colour: "#7f1d1d" }, look: { id: "mono", amount: 100 } }), mine);
+    await f.until(() => e.status.person === "ready");
+    await f.settle(w);
+    const sent = { corner: f.average(w.last, 0.05, 0.1), face: f.average(w.last, 0.5, 0.42) };
+    const seen = { corner: f.average(mine, 0.05, 0.1), face: f.average(mine, 0.5, 0.42) };
+    // A preview without a background shows the room to this person, not to the others.
+    e.setPreview(f.EFFECTS_OFF, mine);
+    const from = w.seen.length;
+    await f.settle(w);
+    return { sent, seen, bare: f.average(mine, 0.03, 0.04), out: Math.max(...w.seen.slice(from).map((x) => x.wall)) };
+  });
+  expect(r.sent.corner[2]).toBeGreaterThan(120);
+  expect(r.sent.face[0]).toBeGreaterThan(r.sent.face[2] + 40);
+  expect(r.seen.corner[0]).toBeGreaterThan(110);
+  expect(Math.abs(r.seen.face[0] - r.seen.face[2])).toBeLessThan(6);
+  expect(Math.max(...r.bare)).toBeGreaterThan(200);
+  expect(r.out).toBeLessThan(EDGE);
+});

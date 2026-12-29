@@ -1,7 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/lib/errorMessage";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -38,14 +38,7 @@ import PresenceHeartbeat from "@/components/groups/PresenceHeartbeat";
 import ParticipantCountBadge from "@/components/ParticipantCountBadge";
 import RoomIdleController from "@/components/RoomIdleController";
 import GoLiveButton from "@/components/GoLiveButton";
-import {
-  applyBackground,
-  loadBackgroundMode,
-  saveBackgroundMode,
-  clearCustomBackground,
-  getCustomBackgroundDataUrl,
-  type BackgroundMode,
-} from "@/lib/backgroundEffects";
+import VideoEffectsHost, { openVideoEffects } from "@/components/effects/VideoEffectsHost";
 import LiveCaptions from "@/components/LiveCaptions";
 import MeetingCatchUp from "@/components/MeetingCatchUp";
 import MeetingScribe from "@/components/MeetingScribe";
@@ -85,7 +78,6 @@ import {
   Maximize,
   Minimize,
   Sparkles,
-  Upload,
   X,
   PencilLine,
   Timer as TimerIcon,
@@ -855,7 +847,7 @@ function RoomContainer({
   useEffect(() => setShellEl(containerRef.current), []);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [showChat, setShowChat] = useState(false); const [showWhiteboard, setShowWhiteboard] = useState(false); const [showPolls, setShowPolls] = useState(false); const [showBackgroundPicker, setShowBackgroundPicker] = useState(false); const [showParticipants, setShowParticipants] = useState(false); const [showWaitingRoom, setShowWaitingRoom] = useState(false); const [showTimer, setShowTimer] = useState(false);
+  const [showChat, setShowChat] = useState(false); const [showWhiteboard, setShowWhiteboard] = useState(false); const [showPolls, setShowPolls] = useState(false); const [showParticipants, setShowParticipants] = useState(false); const [showWaitingRoom, setShowWaitingRoom] = useState(false); const [showTimer, setShowTimer] = useState(false);
   const [showBreakouts, setShowBreakouts] = useState(false);
   const [hideSelf, setHideSelf] = useState(false);
   const [roomRole, setRoomRole] = useState<string>("guest");
@@ -1124,6 +1116,8 @@ function RoomContainer({
         {/* Inside LiveKitRoom so a UI failure remounts the UI, not the call. */}
         <ConferenceErrorBoundary>
         <HiddenVideosProvider slug={eventSlug}>
+        {/* First: the chosen look is on the camera before the camera is sent. */}
+        <VideoEffectsHost slug={roomName} deviceId={choices.videoDeviceId} />
         <RoleMetadataListener onRoleChange={setRoomRole} />
         <TileRoleBadges ownerUserId={ownerUserId} />
         <ApplyPrejoinChoices choices={choices} />
@@ -1221,12 +1215,12 @@ function RoomContainer({
             type="button"
             data-room-chrome="true"
             data-in-more="true"
-            onClick={() => setShowBackgroundPicker(true)}
+            onClick={openVideoEffects}
             className={TOOLBAR_BTN_CLASS}
-            title="Change your background"
+            title="Background, touch up, makeup and lenses"
           >
             <Sparkles size={16} aria-hidden />
-            Background
+            Video effects
           </button>
           <MeetingPiP slug={eventSlug} />
           {(roomRole === "host" || roomRole === "cohost") && (
@@ -1356,11 +1350,6 @@ function RoomContainer({
         <WaitingRoomPanel open={showWaitingRoom} onClose={() => setShowWaitingRoom(false)} eventSlug={eventSlug} isHost={roomRole === "host" || roomRole === "cohost"} />          <BreakoutsPanel open={showBreakouts} onClose={() => setShowBreakouts(false)} isHost={roomRole === "host" || roomRole === "cohost"} eventSlug={eventSlug} /><PlanGateOverlay />
         <SpeakerBadge />
         <RenameRedirectListener />
-        <BackgroundPickerPanel
-          open={showBackgroundPicker}
-          onClose={() => setShowBackgroundPicker(false)}
-          roomSlug={roomName}
-        />
         </HiddenVideosProvider>
         </ConferenceErrorBoundary>
       </LiveKitRoom>
@@ -1984,249 +1973,6 @@ function RecordingControls({
         </button>
       )}
     </>
-  );
-}
-
-/**
- * BackgroundPickerPanel
- *
- * Inside <LiveKitRoom>: renders the background-effects modal with 6 tiles
- * (None, Blur, Office, Library, Gradient, Upload/Custom) wired to LiveKit's
- * @livekit/track-processors. Persists selection in localStorage and restores
- * it on mount. Custom uploads are keyed per room slug.
- */
-function BackgroundPickerPanel({
-  open,
-  onClose,
-  roomSlug,
-}: {
-  open: boolean;
-  onClose: () => void;
-  roomSlug: string;
-}) {
-  const { localParticipant } = useLocalParticipant();
-  const [bgMode, setBgMode] = useState<BackgroundMode>({ type: "none" });
-  const [customDataUrl, setCustomDataUrl] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(cardRef, open, onClose);
-
-  // Restore saved background on mount (once local participant is available).
-  useEffect(() => {
-    if (!localParticipant || !roomSlug) return;
-    const saved = loadBackgroundMode(roomSlug);
-    setBgMode(saved);
-    setCustomDataUrl(getCustomBackgroundDataUrl(roomSlug));
-    if (saved.type !== "none") {
-      applyBackground(localParticipant, saved).catch((e) =>
-        console.warn("Failed to restore background:", e),
-      );
-    }
-  }, [localParticipant, roomSlug]);
-
-  // Reset scroll to top when modal opens — kept from prior fix.
-  useEffect(() => {
-    if (open && cardRef.current) {
-      cardRef.current.scrollTop = 0;
-    }
-  }, [open]);
-
-  async function handleSelect(mode: BackgroundMode) {
-    setBgMode(mode);
-    saveBackgroundMode(mode, roomSlug);
-    if (mode.type === "custom") setCustomDataUrl(mode.dataUrl);
-    if (localParticipant) {
-      try {
-        await applyBackground(localParticipant, mode);
-      } catch (e) {
-        console.error("Failed to apply background:", e);
-      }
-    }
-  }
-
-  function handleUploadClick() {
-    fileInputRef.current?.click();
-  }
-
-  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      e.target.value = "";
-      return;
-    }
-    try {
-      const img = await createImageBitmap(file);
-      const MAX = 1920;
-      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
-      const w = Math.round(img.width * scale);
-      const h = Math.round(img.height * scale);
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      ctx?.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-      await handleSelect({ type: "custom", dataUrl });
-    } catch (err) {
-      console.error("Failed to read uploaded image:", err);
-    } finally {
-      e.target.value = "";
-    }
-  }
-
-  function handleClearCustom() {
-    clearCustomBackground(roomSlug);
-    setCustomDataUrl(null);
-    if (bgMode.type === "custom") {
-      handleSelect({ type: "none" });
-    }
-  }
-
-  if (!open) return null;
-
-  const isActive = (m: BackgroundMode) => {
-    if (m.type !== bgMode.type) return false;
-    if (m.type === "preset" && bgMode.type === "preset") return m.key === bgMode.key;
-    return true;
-  };
-
-  const tileBase =
-    "relative aspect-square rounded-xl border border-white/15 text-xs transition flex items-end justify-center pb-2 overflow-hidden";
-  const ring = (active: boolean) =>
-    active ? " ring-2 ring-purple-300 ring-offset-2 ring-offset-[#0b1020]" : "";
-
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        ref={cardRef}
-        onClick={(e) => e.stopPropagation()}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="bg-picker-title"
-        className="outline-none w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-white/10 bg-[#0b1020]/95 p-6 md:p-8 backdrop-blur-xl shadow-[0_0_80px_-20px_rgba(168,85,247,0.45)]"
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles size={18} className="text-purple-300" />
-            <h3 id="bg-picker-title" className="text-lg font-semibold text-white">Background</h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="rounded-full p-1.5 text-white/50 hover:text-white hover:bg-white/10 transition"
-          >
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-
-        <p className="mt-3 text-sm text-white/60">
-          Replace or blur your background. Pick a preset or upload your own.
-        </p>
-
-        <div className="mt-5 grid grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() => handleSelect({ type: "none" })}
-            aria-pressed={isActive({ type: "none" })}
-            className={tileBase + " bg-gradient-to-br from-slate-800/40 to-slate-900/60 text-white/70 hover:bg-white/10" + ring(isActive({ type: "none" }))}
-          >
-            None
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelect({ type: "blur" })}
-            aria-pressed={isActive({ type: "blur" })}
-            className={tileBase + " bg-gradient-to-br from-slate-700/40 to-slate-900/40 text-white/70 hover:from-slate-700/60 hover:to-slate-900/60" + ring(isActive({ type: "blur" }))}
-            style={{ backdropFilter: "blur(4px)" }}
-          >
-            Blur
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelect({ type: "preset", key: "office" })}
-            aria-pressed={isActive({ type: "preset", key: "office" })}
-            className={tileBase + " bg-cover bg-center text-white hover:opacity-90" + ring(isActive({ type: "preset", key: "office" }))}
-            style={{ backgroundImage: "url('/backgrounds/office.jpg')" }}
-          >
-            <span className="bg-black/40 px-1.5 py-0.5 rounded">Office</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelect({ type: "preset", key: "library" })}
-            aria-pressed={isActive({ type: "preset", key: "library" })}
-            className={tileBase + " bg-cover bg-center text-white hover:opacity-90" + ring(isActive({ type: "preset", key: "library" }))}
-            style={{ backgroundImage: "url('/backgrounds/library.jpg')" }}
-          >
-            <span className="bg-black/40 px-1.5 py-0.5 rounded">Library</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelect({ type: "preset", key: "gradient" })}
-            aria-pressed={isActive({ type: "preset", key: "gradient" })}
-            className={tileBase + " bg-cover bg-center text-white hover:opacity-90" + ring(isActive({ type: "preset", key: "gradient" }))}
-            style={{ backgroundImage: "url('/backgrounds/gradient.jpg')" }}
-          >
-            <span className="bg-black/40 px-1.5 py-0.5 rounded">Gradient</span>
-          </button>
-
-          {customDataUrl ? (
-            <div
-              className={tileBase + " bg-cover bg-center text-white" + ring(isActive({ type: "custom", dataUrl: customDataUrl }))}
-              style={{ backgroundImage: `url('${customDataUrl}')` }}
-            >
-              <button
-                type="button"
-                onClick={() => handleSelect({ type: "custom", dataUrl: customDataUrl })}
-                aria-pressed={isActive({ type: "custom", dataUrl: customDataUrl })}
-                className="absolute inset-0 flex items-end justify-center pb-2 hover:opacity-90 transition"
-                aria-label="Use custom background"
-              >
-                <span className="bg-black/40 px-1.5 py-0.5 rounded">Custom</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleClearCustom}
-                aria-label="Remove custom background"
-                className="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white/80 hover:text-white hover:bg-black/80 transition"
-              >
-                <X size={12} aria-hidden />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleUploadClick}
-              className="aspect-square rounded-xl border border-dashed border-white/30 bg-white/5 text-xs text-white/70 hover:bg-white/10 hover:border-white/50 transition flex flex-col items-center justify-center gap-1"
-            >
-              <Upload size={20} aria-hidden />
-              Upload
-            </button>
-          )}
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleFileChange}
-        />
-
-        <p className="mt-4 text-[11px] text-white/60">
-          Tip: Background effects can slow down older devices. We&apos;ll auto-disable if performance drops.
-        </p>
-      </div>
-    </div>
   );
 }
 

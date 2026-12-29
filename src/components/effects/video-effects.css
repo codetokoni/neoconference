@@ -1,0 +1,639 @@
+/* Video Effects (VideoEffectsPanel.tsx): beside the meeting on a computer,
+   from the bottom on a phone, in the meeting's own dark colours. */
+
+.neo-fx {
+  --fx-line: rgba(255, 255, 255, 0.14);
+  --fx-soft: rgba(226, 232, 240, 0.78);
+  --fx-accent: var(--lk-accent-bg, #22d3ee);
+  position: fixed;
+  z-index: 2147481000;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(400px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--fx-line);
+  border-radius: 18px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  outline: none;
+}
+.neo-fx *,
+.neo-fx *::before {
+  box-sizing: border-box;
+}
+.neo-fx button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.neo-fx button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.neo-fx :is(button, input, select):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.neo-fx small {
+  display: block;
+  color: var(--fx-soft);
+  font-size: 12px;
+  font-weight: 400;
+}
+.neo-fx p {
+  margin: 0;
+}
+.neo-fx h3 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.neo-fx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 8px 16px;
+}
+.neo-fx-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.neo-fx-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.neo-fx-icon:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.neo-fx-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.neo-fx-warn p {
+  flex: 1 1 auto;
+}
+.neo-fx-warn button {
+  flex: none;
+  max-width: 45%;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--fx-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.neo-fx-preview {
+  position: relative;
+  flex: none;
+  margin: 0 12px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #020617;
+  overflow: hidden;
+}
+.neo-fx-preview canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  /* As in a mirror, like the self view. */
+  transform: scaleX(-1);
+}
+.neo-fx-private,
+.neo-fx-compare,
+.neo-fx-loading {
+  position: absolute;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.72);
+  font-size: 12px;
+}
+.neo-fx-private {
+  top: 8px;
+  left: 8px;
+}
+.neo-fx-loading {
+  top: 8px;
+  right: 8px;
+}
+.neo-fx .neo-fx-compare {
+  right: 8px;
+  bottom: 8px;
+  min-height: 32px;
+  border: 1px solid var(--fx-line);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.neo-fx-off {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+}
+.neo-fx-off button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.neo-fx-tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--fx-line);
+}
+.neo-fx-tabs::-webkit-scrollbar {
+  display: none;
+}
+.neo-fx-tabs button {
+  position: relative;
+  flex: none;
+  min-height: 42px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--fx-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.neo-fx-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.neo-fx-tabs button[aria-selected='true'] {
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--fx-accent);
+}
+.neo-fx-dot {
+  position: absolute;
+  top: 9px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fx-accent);
+}
+
+.neo-fx-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+}
+.neo-fx-note {
+  color: var(--fx-soft);
+  font-size: 13px;
+}
+.neo-fx .neo-fx-note {
+  margin-bottom: 8px;
+}
+.neo-fx .neo-fx-bare {
+  margin: 0;
+  padding: 0 16px 10px;
+  text-align: right;
+}
+
+.neo-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.neo-fx-grid[data-cols='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.neo-fx-tile {
+  position: relative;
+}
+.neo-fx-tile-main {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.neo-fx-tile-art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: #1e293b;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--fx-line);
+}
+.neo-fx-tile[data-shape='square'] .neo-fx-tile-art {
+  aspect-ratio: 1;
+  padding: 6px;
+  background: #cbd5e1;
+}
+.neo-fx-tile-art :is(canvas, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.neo-fx-tile[data-on='true'] .neo-fx-tile-art {
+  outline: 2px solid var(--fx-accent);
+  outline-offset: 2px;
+}
+.neo-fx-tile-label {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.neo-fx-tile-star {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 0 10px 0 10px;
+  background: rgba(2, 6, 23, 0.6);
+}
+.neo-fx-tile-star[aria-pressed='true'] {
+  color: #fbbf24;
+}
+@media (hover: hover) {
+  .neo-fx-tile-star[aria-pressed='false'] {
+    opacity: 0;
+  }
+  .neo-fx-tile:is(:hover, :focus-within) .neo-fx-tile-star {
+    opacity: 1;
+  }
+}
+.neo-fx-blur {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.neo-fx-blur[data-level='light'] {
+  filter: blur(1.5px);
+}
+.neo-fx-blur[data-level='medium'] {
+  filter: blur(3.5px);
+}
+.neo-fx-blur[data-level='strong'] {
+  filter: blur(7px);
+}
+
+.neo-fx-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 2px 8px;
+  margin-top: 12px;
+}
+.neo-fx-slider output {
+  color: var(--fx-soft);
+  font-variant-numeric: tabular-nums;
+}
+.neo-fx-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  accent-color: var(--fx-accent);
+  cursor: pointer;
+}
+.neo-fx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.neo-fx-chips button,
+.neo-fx-choice button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--fx-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+.neo-fx-chips button[aria-pressed='true'],
+.neo-fx-choice button[aria-pressed='true'] {
+  border-color: var(--fx-accent);
+  background: rgba(34, 211, 238, 0.16);
+}
+.neo-fx-choice {
+  display: flex;
+  gap: 6px;
+  margin: 12px 0 8px;
+}
+.neo-fx-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+}
+.neo-fx-swatches button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+}
+.neo-fx-swatches button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px var(--fx-accent);
+}
+.neo-fx-anycolour {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.neo-fx-anycolour input {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.neo-fx-looks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.neo-fx-looks li {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--fx-line);
+  border-radius: 10px;
+}
+.neo-fx-looks li[data-on='true'] {
+  border-color: var(--fx-accent);
+}
+.neo-fx-looks li > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+.neo-fx-save {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  margin-top: 12px;
+}
+.neo-fx-save label {
+  grid-column: 1 / -1;
+}
+.neo-fx-save input,
+.neo-fx-select select {
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  background: #020617;
+  color: inherit;
+  /* 16px: iPhones zoom the page into anything smaller. */
+  font-size: 16px;
+}
+.neo-fx-save button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.neo-fx-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.neo-fx-check input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--fx-accent);
+}
+.neo-fx-select {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+
+.neo-fx-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--fx-line);
+  flex-wrap: wrap;
+}
+.neo-fx-say {
+  flex: 1 0 100%;
+  color: var(--fx-soft);
+  font-size: 13px;
+}
+.neo-fx-foot button {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 600;
+}
+.neo-fx-foot .neo-fx-reset {
+  margin-right: auto;
+}
+.neo-fx-foot .neo-fx-cancel {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+.neo-fx-foot .neo-fx-apply {
+  min-width: 96px;
+  background: var(--fx-accent);
+  color: var(--lk-accent-fg, #04111c);
+}
+
+@media (max-width: 640px) {
+  .neo-fx {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: min(86dvh, 760px);
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .neo-fx-preview {
+    aspect-ratio: auto;
+    height: min(30dvh, 230px);
+  }
+}
+/* A phone on its side: the picture beside the choices. */
+@media (max-height: 480px) {
+  .neo-fx {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: min(560px, 100vw);
+    height: auto;
+    border-radius: 0;
+    display: grid;
+    grid-template-columns: 42% minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .neo-fx-head {
+    grid-column: 1;
+  }
+  .neo-fx-preview {
+    grid-column: 1;
+    grid-row: 2;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .neo-fx-warn {
+    grid-column: 1;
+    grid-row: 3;
+    align-self: start;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .neo-fx-tabs {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+  }
+  .neo-fx-body {
+    grid-column: 2;
+    grid-row: 2 / 4;
+  }
+  .neo-fx-foot {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    padding: 6px 12px;
+  }
+  .neo-fx-say {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .neo-fx .neo-fx-bare {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- In the room: the background cannot be kept in place ---- */
+.neo-fx-guard {
+  position: fixed;
+  z-index: 2147480500;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  transform: translateX(-50%);
+  display: grid;
+  gap: 10px;
+  width: min(92vw, 440px);
+  padding: 12px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 12px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.neo-fx-guard p {
+  margin: 0;
+}
+.neo-fx-guard div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.neo-fx-guard button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.neo-fx-guard button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---- The join screen ---- */
+.neo-fx-join {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.neo-fx-join button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.72);
+  color: #f1f5f9;
+  font-size: 13px;
+  cursor: pointer;
+}
+.neo-fx-join button[aria-pressed='true'] {
+  border-color: #22d3ee;
+}
+.neo-fx-join button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}

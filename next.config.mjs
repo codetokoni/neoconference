@@ -18,6 +18,15 @@ const BRAND_ICONS = {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    // Video Effects (src/lib/effects/finder.ts): the version is in the path,
+    // so a browser keeps these and fetches them once.
+    async headers() {
+          const forEver = [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }];
+          return [
+                { source: "/mediapipe/:path*", headers: forEver },
+                { source: "/effects/models/:path*", headers: forEver },
+          ];
+    },
     async redirects() {
           if (!LINGUA) return [];
           return Object.entries(BRAND_ICONS).map(([source, file]) => ({

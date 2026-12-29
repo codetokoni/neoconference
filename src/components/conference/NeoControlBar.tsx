@@ -20,6 +20,7 @@ import { Lock } from 'lucide-react';
 import { CAM_LOCKED_MESSAGE, MIC_LOCKED_MESSAGE, noteCamLocked, noteMicLocked, useCamLocked, useMicLocked } from './micLockClient';
 import { HostMicControlBarButtons } from './MuteEveryone';
 import { ShareScreenButton } from './ShareScreen';
+import { VideoEffectsButton } from '@/components/effects/VideoEffectsHost';
 
 export default function NeoControlBar() {
   const locked = useMicLocked();
@@ -54,6 +55,7 @@ export default function NeoControlBar() {
         </button>
       ) : null}
       <ControlBar controls={{ screenShare: false, chat: false, settings: false, leave: false }} style={{ display: 'contents' }} />
+      <VideoEffectsButton />
       <ShareScreenButton />
       <ControlBar controls={{ microphone: false, camera: false, screenShare: false, chat: true, settings: false }} style={{ display: 'contents' }} />
       {/* Owner, Host and Moderator: "Mute all" and "Lock", right of Leave. */}

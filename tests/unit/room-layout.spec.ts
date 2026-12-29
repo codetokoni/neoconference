@@ -73,6 +73,7 @@ function moduleScript(file: string, name: string): string {
       if (["./presenterView", "./screenShare", "./ShareScreen", "./PresenterStage"].includes(name)) return window.__mods[name.slice(2)];
       if (name === "./micLockClient" || name === "@/components/conference/micLockClient") return window.__mods.micLockClient;
       if (name === "./MuteEveryone") return window.__mods.MuteEveryone;
+      if (name === "@/components/effects/VideoEffectsHost") return { __esModule: true, VideoEffectsButton: function () { return null; } };
       // The room page's /room/<room>?event=<slug>; none here, so the room's name.
       if (name === "next/navigation") return { useParams: function () { return null; }, useSearchParams: function () { return null; } };
       if (name === "livekit-client") return {

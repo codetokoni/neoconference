@@ -43,3 +43,6 @@ test-results/
 
 # Built by npm run loadtest:build (scripts/loadtest/README.md)
 /scripts/loadtest/big-meeting-phone.js
+
+# Copied from node_modules by scripts/effects-assets.mjs
+/public/mediapipe/
