@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect as playwrightExpect, test, type Page } from "@playwright/test";
 import { startRoomBench, type RoomBench } from "./roomBench";
 import type { Bench } from "./roomBenchPage";
 
@@ -8,7 +8,10 @@ import type { Bench } from "./roomBenchPage";
  * camera on by itself. Needs no meeting server; in a meeting it is checked in
  * room-bench.spec.ts, and the drawing in effects-engine.spec.ts.
  */
-test.describe.configure({ mode: "parallel" });
+test.describe.configure({ mode: "parallel", timeout: 120_000 });
+// The whole page and the preview, drawn without a graphics card where there is none (GitHub).
+const expect = playwrightExpect.configure({ timeout: 20_000 });
+test.use({ video: "off", trace: "off" });
 type W = { __bench: Bench };
 let bench: RoomBench;
 test.beforeAll(async () => {
@@ -106,7 +109,7 @@ test("my own pictures: refused in plain words, used, kept for this meeting only,
   await file.setInputFiles({ name: "tiny.png", mimeType: "image/png", buffer: Buffer.from(await png(page, 60, 40), "base64") });
   await expect(panel.getByText(/too small/)).toBeVisible();
   await file.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
-  await expect(panel.getByRole("status")).not.toHaveText(/too small|Chosen/);
+  await expect(panel.getByText(/could not be opened as a picture/)).toBeVisible();
   await file.setInputFiles({ name: "church hall.png", mimeType: "image/png", buffer: Buffer.from(await png(page, 1280, 720), "base64") });
   const mine = panel.getByRole("button", { name: /^church hall/ });
   await expect(mine).toHaveAttribute("aria-pressed", "true");

@@ -272,6 +272,7 @@ function Panel({ onClose, slug, camera, deviceId, wholeScreenShared, onShareLess
 
   const upload = async (f: File | undefined) => {
     if (!f) return;
+    setSay('Adding your picture…');
     const r = await addPicture(f, slug);
     if (!alive.current) return;
     if (!r.ok) return setSay(r.message);

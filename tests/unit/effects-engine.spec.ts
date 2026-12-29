@@ -199,6 +199,8 @@ test("choices change on the same track, and lipstick stays off the teeth", async
     const { __fx: f } = window as unknown as W;
     const cam = f.camera({ mouthOpen: 1 }, 960, 540);
     const e = new f.EffectsEngine(f.pictures as never);
+    // One quality throughout: a slow computer steps down, and that changes every colour a little.
+    e.setMode("balanced");
     const off = f.merge({ touchUp: { exposure: 51 } as never });
     e.setSettings(off);
     e.start(cam.track, { output: true });
