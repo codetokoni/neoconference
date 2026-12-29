@@ -5,6 +5,8 @@ import RoomPage from "../../src/app/room/[name]/page";
 import { videoEffects } from "../../src/lib/effects/controller";
 
 const q = new URLSearchParams(location.search);
+/** With this person's own camera and screen (room-try.manual.ts). */
+const real = q.has("real");
 document.cookie = `who=${q.get("who")}; path=/`;
 
 /* ---- devices ---- */
@@ -35,7 +37,8 @@ const screen = () =>
     c.font = "48px sans-serif";
     c.fillText(`Quarterly plan ${n % 10}`, 440, 370);
   });
-const md = navigator.mediaDevices;
+// Given the drawn devices, unless the real ones were asked for.
+const md = (real ? {} : navigator.mediaDevices) as MediaDevices;
 const fake = { gum: 0, share: 0 };
 md.getUserMedia = async (o) => {
   fake.gum++;
@@ -110,7 +113,7 @@ window.RTCPeerConnection = class extends PC {
   constructor(c?: RTCConfiguration) {
     super(c);
     pcs.push(this);
-    this.addEventListener("track", (e) => e.track.kind === "video" && watch(`${e.streams[0]?.id.split("|")[0]}:${e.track.id}`, e.track));
+    this.addEventListener("track", (e) => !real && e.track.kind === "video" && watch(`${e.streams[0]?.id.split("|")[0]}:${e.track.id}`, e.track));
   }
 };
 

@@ -28,7 +28,7 @@ export interface Person {
   screen?: boolean;
 }
 
-export async function startRoomBench() {
+export async function startRoomBench(o: { port?: number } = {}) {
   const out = mkdtempSync(path.join(tmpdir(), "room-bench-"));
   const stubs: Record<string, string> = {
     "@clerk/nextjs": "tests/unit/roomBenchClerk.tsx",
@@ -61,7 +61,8 @@ export async function startRoomBench() {
     const url = new URL(req.url!, "http://x");
     const p = decodeURIComponent(url.pathname);
     const json = (v: unknown, status = 200) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(v));
-    const id = /(?:^|; )who=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
+    // The page that asks says who; the cookie is shared by every tab.
+    const id = /[?&]who=([^&]+)/.exec(req.headers.referer ?? "")?.[1] ?? /(?:^|; )who=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
     if (broken.some((b) => p.includes(b))) return void res.writeHead(500).end();
     if (p === "/api/livekit/token") return json({ token: await token(id, url.searchParams.get("room")!), wsUrl: LIVEKIT, receive: "all" });
     if (p === "/api/events/role") return json({ role: people.get(id)?.role ?? "participant" });
@@ -75,7 +76,7 @@ export async function startRoomBench() {
     res.writeHead(200, { "content-type": p.endsWith(".ts") ? "text/javascript" : (TYPES[path.extname(file)] ?? "application/octet-stream") });
     createReadStream(file).pipe(res);
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(o.port ?? 0, "127.0.0.1", r));
   const service = new RoomServiceClient("http://127.0.0.1:7880", "devkey", "secret");
   /** What a host's lock does (src/app/api/livekit/moderate): the server takes the sources away. */
   const allow = (room: string, id: string, sources: ("camera" | "microphone" | "screen")[]) => {
