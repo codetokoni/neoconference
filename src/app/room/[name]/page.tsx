@@ -25,12 +25,14 @@ import { joinMedia, ROOM_OPTIONS } from "@/components/conference/roomOptions";
 import { afterLeaveUrl } from "@/components/conference/leaveMeeting";
 import "@livekit/components-styles";
 import "./initials-overlay.css";
+import "./presenter-view.css";
 import ApplyPrejoinChoices from "@/components/ApplyPrejoinChoices";
 import MobileMoreMenu from "@/components/MobileMoreMenu";
 import ConferenceErrorBoundary from "@/components/ConferenceErrorBoundary";
 import { RoomNameEntry, getLastChoices } from "@/components/RoomNameEntry";
 import FullNamePrompt from "@/components/FullNamePrompt";
 import MicLockNotice from "@/components/conference/MicLockNotice";
+import ShareScreenHost from "@/components/conference/ShareScreen";
 import { displayNameFor } from "@/lib/attendeeName";
 import PresenceHeartbeat from "@/components/groups/PresenceHeartbeat";
 import ParticipantCountBadge from "@/components/ParticipantCountBadge";
@@ -1324,11 +1326,13 @@ function RoomContainer({
         <SpotlightOverlay isHost={roomRole === "host" || roomRole === "cohost"} />
         <ChatTranscriptDownloader roomName={roomName} />
         <InitialsOverlay />
-        <RoomIdleController /><MobileVideoConference hideSelf={hideSelf} ownerUserId={ownerUserId} />
+        <RoomIdleController /><MobileVideoConference hideSelf={hideSelf} onToggleHideSelf={() => setHideSelf((v) => !v)} ownerUserId={ownerUserId} />
         <HostMenuOverlay isHost={roomRole === "host" || roomRole === "cohost"} roomRole={roomRole} slug={eventSlug} />
         <MediaRequestPrompt />
         {/* "Your microphone and camera are locked…" / "You can now turn…" */}
         <MicLockNotice />
+        {/* "Your camera is off": asked before sharing a screen; and why a share did not start. */}
+        <ShareScreenHost />
         {receiveMode.receive === "selective" && <BigMeetingReceiver joinedMuted={receiveMode.joinMuted && choices.audioEnabled !== false} />}
         <RoomAudioRenderer />
         <BackgroundContinuity eventName={roomName} eventSlug={eventSlug} />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   CarouselLayout,
   Chat,
@@ -23,6 +23,9 @@ import { useHiddenVideos } from '@/components/HiddenVideosProvider';
 import { enlargedTileGone } from './roomLayout';
 import { keepOrder } from './keptPlace';
 import { rolePins, showPinnedRow, type PinRole } from './rolePins';
+import { newStageMemory, nextStage, orderShares, presenterCamera, type ShareInfo } from './presenterView';
+import PresenterStage, { LayoutMenu, StageFullscreenButton, usePresenterPrefs } from './PresenterStage';
+import { PresentingControls, useScreenShare } from './ShareScreen';
 import NeoControlBar from './NeoControlBar';
 
 /**
@@ -49,6 +52,9 @@ import NeoControlBar from './NeoControlBar';
  *   changes, screen shares and an enlarged tile; the gallery or the
  *   enlarged tile is the main area below it, and enlarging someone there
  *   leaves the row as it is.
+ * - A shared screen is shown in Presenter View (PresenterStage.tsx): whole,
+ *   with its presenter's own camera beside it, in the layout this viewer
+ *   likes. That camera is then not in the side column as well.
  *
  * Nothing here touches the call: tracks, publications and the connection
  * are LiveKit's, and moving between the grid and the focus view only moves
@@ -56,13 +62,17 @@ import NeoControlBar from './NeoControlBar';
  */
 export default function NeoVideoConference({
   hideSelf = false,
+  onToggleHideSelf,
   ownerUserId = null,
 }: {
   hideSelf?: boolean;
+  onToggleHideSelf?: () => void;
   ownerUserId?: string | null;
 }) {
   const [widget, setWidget] = useState<{ showChat: boolean; unreadMessages: number; showSettings?: boolean }>({ showChat: false, unreadMessages: 0 });
-  const lastAutoFocusedScreenShareTrack = useRef<TrackReferenceOrPlaceholder | null>(null);
+  const stageMemory = useRef(newStageMemory());
+  const [prefs, changePrefs] = usePresenterPrefs();
+  const { sharing: presenting } = useScreenShare();
 
   const tracks = useTracks(
     [
@@ -109,40 +119,70 @@ export default function NeoVideoConference({
       }))
     : [];
   const mainTracks = rowShown ? rest : tracks;
-  const carouselTracks = mainTracks.filter((t) => !sameTrack(t, focusTrack));
   const hidden = useHiddenVideos();
+  // The presenter's own camera, while their screen is the enlarged view.
+  const watchedShare = focusTrack?.source === Track.Source.ScreenShare && isTrackReference(focusTrack) ? focusTrack : null;
+  const presenterCam = presenterCamera(
+    tracks,
+    watchedShare?.participant.identity,
+    (id) => hidden.isHidden(id) || (hideSelf && !!watchedShare?.participant.isLocal),
+  );
+  const carouselTracks = mainTracks.filter((t) => !sameTrack(t, focusTrack) && !(presenterCam && t === presenterCam));
   const clearPin = () => layoutContext.pin.dispatch?.({ msg: 'clear_pin' });
 
-  // LiveKit's own focus rules, unchanged: a new screen share is enlarged,
-  // and the gallery comes back when that share ends.
+  // Which share takes the stage, and what comes after it (presenterView.ts):
+  // a new one is enlarged; the one being watched stays, whoever speaks;
+  // someone who went back to the gallery stays there; and when it ends,
+  // another share still on, or what was enlarged before, comes back.
+  const gone = (t: TrackReferenceOrPlaceholder) =>
+    enlargedTileGone({
+      focusIdentity: t.participant.identity,
+      focusIsLocal: t.participant.isLocal,
+      present: participants.map((p) => p.identity),
+      isHidden: hidden.isHidden,
+      hideSelf,
+    });
+  const shares = screenShareTracks.filter((t) => t.publication.isSubscribed && !gone(t));
+  const shareInfos: ShareInfo[] = shares.map((t) => ({
+    sid: t.publication.trackSid,
+    identity: t.participant.identity,
+    metadata: t.participant.metadata,
+    joinedAt: t.participant.joinedAt?.getTime() ?? 0,
+  }));
+  const pin = (trackReference: TrackReferenceOrPlaceholder) => layoutContext.pin.dispatch?.({ msg: 'set_pin', trackReference });
+  const watchShare = (sid: string) => {
+    const t = shares.find((s) => s.publication.trackSid === sid);
+    if (t) pin(t);
+  };
   useEffect(() => {
-    if (screenShareTracks.some((t) => t.publication.isSubscribed) && lastAutoFocusedScreenShareTrack.current === null) {
-      layoutContext.pin.dispatch?.({ msg: 'set_pin', trackReference: screenShareTracks[0] });
-      lastAutoFocusedScreenShareTrack.current = screenShareTracks[0];
-    } else if (
-      lastAutoFocusedScreenShareTrack.current &&
-      !screenShareTracks.some(
-        (t) => t.publication.trackSid === lastAutoFocusedScreenShareTrack.current?.publication?.trackSid,
-      )
-    ) {
-      clearPin();
-      lastAutoFocusedScreenShareTrack.current = null;
+    const cameraOf = (identity: string) => tracks.find((t) => t.participant.identity === identity && t.source === Track.Source.Camera);
+    const move = nextStage(stageMemory.current, {
+      shares: shareInfos,
+      focus: focusTrack
+        ? {
+            identity: focusTrack.participant.identity,
+            source: focusTrack.source === Track.Source.ScreenShare ? 'screen_share' : 'camera',
+            sid: focusTrack.publication?.trackSid,
+          }
+        : null,
+      ownerUserId,
+      canShow: (p) => {
+        const cam = cameraOf(p.identity);
+        return !!cam && !gone(cam);
+      },
+      now: Date.now(),
+    });
+    if (move.to === 'share') watchShare(move.sid);
+    else if (move.to === 'gallery') clearPin();
+    else if (move.to === 'pin') pin(cameraOf(move.pin.identity)!);
+    else if (focusTrack && focusTrack.source !== Track.Source.ScreenShare) {
+      // The enlarged camera, published again (turned on, or a reconnect).
+      const updated = cameraOf(focusTrack.participant.identity);
+      if (updated && isTrackReference(updated) && updated.publication.trackSid !== focusTrack.publication?.trackSid) pin(updated);
     }
-    if (focusTrack && !isTrackReference(focusTrack)) {
-      const updated = tracks.find(
-        (t) => t.participant.identity === focusTrack.participant.identity && t.source === focusTrack.source,
-      );
-      if (updated !== focusTrack && isTrackReference(updated)) {
-        layoutContext.pin.dispatch?.({ msg: 'set_pin', trackReference: updated });
-      }
-    }
-    // Same dependencies as LiveKit's prefab.
+    // Only when the shares, the enlarged tile or the tracks change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    screenShareTracks.map((t) => `${t.publication.trackSid}_${t.publication.isSubscribed}`).join(),
-    focusTrack?.publication?.trackSid,
-    tracks,
-  ]);
+  }, [shareInfos.map((s) => s.sid).join(), focusTrack?.publication?.trackSid, tracks]);
 
   // The enlarged tile must be someone still here and still shown.
   const focusIdentity = focusTrack?.participant.identity;
@@ -155,7 +195,9 @@ export default function NeoVideoConference({
     hideSelf,
   });
   useEffect(() => {
-    if (focusGone) clearPin();
+    // A share that is gone was dealt with above: what comes after it may be
+    // another share or an enlarged camera, not always the gallery.
+    if (focusGone && focusTrack?.source !== Track.Source.ScreenShare) clearPin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusGone]);
 
@@ -184,8 +226,67 @@ export default function NeoVideoConference({
         }`
     : '';
 
+  // Several shares: any of them, one at a time.
+  const shareName = (t: TrackReferenceOrPlaceholder) =>
+    t.participant.isLocal ? 'Your screen' : `${t.participant.name || t.participant.identity}'s screen`;
+  const shareSwitch: ReactNode =
+    shares.length > 1 ? (
+      <span className="neo-share-switch" role="group" aria-label="Shared screens">
+        {orderShares(shareInfos, ownerUserId).map((s) => {
+          const t = shares.find((x) => x.publication.trackSid === s.sid)!;
+          return (
+            <button key={s.sid} type="button" className="neo-bar-btn" aria-pressed={watchedShare?.publication.trackSid === s.sid} onClick={() => watchShare(s.sid)}>
+              {shareName(t)}
+            </button>
+          );
+        })}
+      </span>
+    ) : null;
+  const others = carouselTracks.filter((t) => !(t.source === Track.Source.ScreenShare && shares.length > 1));
+
   const main =
-    focusTrack && !focusGone ? (
+    watchedShare && !focusGone ? (
+        <div className="lk-focus-layout-wrapper neo-focus-wrapper" data-neo-fullscreen="true">
+          <div className="neo-focus-bar" data-neo-focus-bar="true">
+            <PresentingControls hideSelf={hideSelf} onToggleHideSelf={onToggleHideSelf} />
+            {shareSwitch ?? (
+              <span className="neo-focus-bar-label">
+                <strong>{focusName}</strong>
+              </span>
+            )}
+            <LayoutMenu prefs={prefs} onPrefs={changePrefs} />
+            <StageFullscreenButton />
+            <button type="button" className="neo-focus-bar-back" onClick={clearPin}>
+              Back to gallery
+            </button>
+          </div>
+          <PresenterStage
+            presenter={watchedShare.participant.identity}
+            presenterName={watchedShare.participant.name || watchedShare.participant.identity}
+            prefs={prefs}
+            onPrefs={changePrefs}
+            share={
+              <FocusLayout trackRef={watchedShare} data-neo-identity={watchedShare.participant.identity} data-neo-source={watchedShare.source} />
+            }
+            camera={
+              presenterCam ? (
+                <ParticipantTile
+                  trackRef={presenterCam}
+                  data-neo-identity={presenterCam.participant.identity}
+                  data-neo-source={presenterCam.source}
+                />
+              ) : null
+            }
+            others={
+              others.length > 0 ? (
+                <CarouselLayout tracks={others} orientation="vertical">
+                  <NeoTile />
+                </CarouselLayout>
+              ) : null
+            }
+          />
+        </div>
+      ) : focusTrack && !focusGone ? (
         <div className="lk-focus-layout-wrapper neo-focus-wrapper">
           <div className="neo-focus-bar" data-neo-focus-bar="true">
             <span className="neo-focus-bar-label">
@@ -210,10 +311,25 @@ export default function NeoVideoConference({
         </div>
       );
 
+  // Not watching a share: the way (back) to it, and the presenter's controls.
+  const notWatching =
+    !(watchedShare && !focusGone) && (shares.length > 0 || presenting) ? (
+      <div className="neo-focus-bar neo-share-bar" data-neo-share-bar="true">
+        <PresentingControls hideSelf={hideSelf} onToggleHideSelf={onToggleHideSelf} />
+        {shareSwitch ??
+          (shares.length > 0 ? (
+            <button type="button" className="neo-focus-bar-back" onClick={() => watchShare(shareInfos[0].sid)}>
+              {shares[0].participant.isLocal ? 'Show your screen' : `Back to ${shareName(shares[0])}`}
+            </button>
+          ) : null)}
+      </div>
+    ) : null;
+
   return (
     <div className="lk-video-conference">
       <LayoutContextProvider value={layoutContext} onWidgetChange={setWidget}>
         <div className="lk-video-conference-inner">
+          {notWatching}
           {rowShown ? (
             <div className="neo-pinned-stage">
               <div className="neo-pinned-row" data-neo-pinned-row="true" aria-label="Owner, hosts and moderators" role="group">

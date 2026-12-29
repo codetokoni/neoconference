@@ -13,7 +13,7 @@
 
 import { RoomEvent, Track, type Participant, type RemoteTrackPublication, type Room, type TrackPublication } from "livekit-client";
 import { receivePlan, type PubInfo, type PubSource } from "@/lib/bigMeeting";
-import { TILE_IDENTITY_SELECTOR, tileIdentityOf } from "./roomLayout";
+import { PRESENTER_WANTED, TILE_IDENTITY_SELECTOR, tileIdentityOf } from "./roomLayout";
 
 function sourceOf(s: string | undefined): PubSource {
   if (s === Track.Source.Microphone) return "microphone";
@@ -76,7 +76,9 @@ export function startReceiving(room: Room, opts: ReceiverOptions = {}): () => vo
       const id = tiles.get(el);
       if (id) visible.add(id);
     }
-    for (const [key, want] of receivePlan(pubs, { spokeAt, liveAt, visible, priority })) {
+    // Presenter View says whose camera it wants, before it has a tile for it.
+    const presenters = new Set(Array.from(doc.querySelectorAll(`[${PRESENTER_WANTED}]`), (el) => el.getAttribute(PRESENTER_WANTED) ?? "").filter(Boolean));
+    for (const [key, want] of receivePlan(pubs, { spokeAt, liveAt, visible, priority, presenters })) {
       const pub = byKey.get(key);
       if (pub && pub.isSubscribed !== want) pub.setSubscribed(want);
     }
@@ -138,7 +140,7 @@ export function startReceiving(room: Room, opts: ReceiverOptions = {}): () => vo
   const mo = new MutationObserver(() => {
     if (!scanTimer && !stopped) scanTimer = setTimeout(scan, SCAN_MS);
   });
-  mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-neo-identity", "data-lk-participant-identity"] });
+  mo.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-neo-identity", "data-lk-participant-identity", PRESENTER_WANTED] });
   scan();
 
   return () => {

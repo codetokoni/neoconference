@@ -41,6 +41,14 @@ export function watchToolbarSpace(shell: HTMLElement, bar: HTMLElement): () => v
  */
 export const TILE_IDENTITY_SELECTOR = '[data-neo-identity], [data-lk-participant-identity]';
 
+/**
+ * On Presenter View's stage: whose camera belongs beside the shared screen
+ * (empty while the viewer chose not to see it). Big-meeting receiving asks
+ * for that camera by it, so the face does not wait for a tile that itself
+ * waits for the face (bigMeetingSubscriptions.ts).
+ */
+export const PRESENTER_WANTED = 'data-neo-presenter';
+
 export function tileIdentityOf(tile: Element): string | null {
   return (
     tile.getAttribute('data-neo-identity') ||

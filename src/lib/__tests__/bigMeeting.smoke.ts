@@ -102,6 +102,28 @@ async function main() {
     assert.equal(on(receivePlan(many, st({ visible: new Set(many.map((c) => c.identity)) }))).length, MAX_VIDEO);
   });
 
+  await t("the presenter's camera comes first, within the same " + MAX_VIDEO + ", and does not wait for a tile", () => {
+    // 700 cameras, every tile on screen, the Hosts' among them; the presenter an ordinary attendee with no tile yet.
+    const crowd = Array.from({ length: 700 }, (_, i) => cam("p" + i));
+    const share = { key: "p650/share", identity: "p650", kind: "video" as const, source: "screen_share" as const, muted: false };
+    const visible = new Set(crowd.map((c) => c.identity).filter((id) => id !== "p650"));
+    const priority = new Set(Array.from({ length: 40 }, (_, i) => "p" + i));
+    const spokeAt = new Map(Array.from({ length: 100 }, (_, i) => ["p" + (100 + i), 1000 + i]));
+    const plan = receivePlan([...crowd, share], { ...st({ visible, priority, spokeAt }), presenters: new Set(["p650"]) });
+    assert.equal(plan.get("p650/cam"), true, "the face beside the screen");
+    assert.equal(on(plan).filter((k) => k.endsWith("/cam")).length, MAX_VIDEO, "one of the slots, not one more");
+    assert.equal(plan.get("p650/share"), true);
+    // Nobody presenting, or the viewer chose the screen alone: as before.
+    for (const presenters of [undefined, new Set<string>()]) {
+      const plain = receivePlan([...crowd, share], { ...st({ visible, priority, spokeAt }), presenters });
+      assert.equal(plain.get("p650/cam"), false);
+      assert.equal(on(plain).filter((k) => k.endsWith("/cam")).length, MAX_VIDEO);
+    }
+    // Microphones are chosen as they always were.
+    const mics = Array.from({ length: 45 }, (_, i) => mic("q" + i));
+    assert.deepEqual(on(receivePlan([...mics, mic("p650")], { ...st(), presenters: new Set(["p650"]) })), on(receivePlan([...mics, mic("p650")], st())));
+  });
+
   await t("the token's answer is read safely: anything unexpected is receive-all, not muted", () => {
     assert.deepEqual(B.receiveModeOf({ receive: "selective", joinMuted: true }), { receive: "selective", joinMuted: true });
     for (const v of [null, undefined, {}, { receive: "SELECTIVE" }, { joinMuted: "true" }]) assert.deepEqual(B.receiveModeOf(v), { receive: "all", joinMuted: false });
