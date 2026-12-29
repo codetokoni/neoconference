@@ -215,11 +215,13 @@ void main() {
   float inside = texture2D(uB, uv).r;
   float lips = a.b * (1.0 - inside);
   if (lips > 0.002 && (uLip.a > 0.0 || uGloss > 0.0)) {
-    // Teeth beside the lip's edge: bright and nearly colourless.
+    // Teeth beside the lip's edge: bright and nearly colourless. Only there,
+    // where the lip fades out: light shining on a lip is bright and nearly
+    // colourless too, and left out it would be a hole in the lipstick.
     float hi = max(c.r, max(c.g, c.b));
     float lo = min(c.r, min(c.g, c.b));
     float tooth = smoothstep(0.5, 0.68, lum(c)) * (1.0 - smoothstep(0.16, 0.3, (hi - lo) / max(hi, 0.01)));
-    lips *= 1.0 - tooth;
+    lips *= 1.0 - tooth * (1.0 - smoothstep(0.6, 0.95, a.b));
     float y = lum(c);
     c = mix(c, uLip.rgb * (0.42 + 1.15 * y), lips * uLip.a * 0.85);
     float wet = smoothstep(0.02, 0.12, y - lum(s)) + 0.45 * spot(uLowerLip);

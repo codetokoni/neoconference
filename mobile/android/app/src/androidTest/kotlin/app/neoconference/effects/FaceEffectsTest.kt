@@ -86,6 +86,43 @@ class FaceEffectsTest {
     }
 
     /**
+     * A light in front of the face shines on the lips, bright and nearly
+     * colourless as teeth are. Seen on a real face: a pale hole with a hard
+     * edge in the lipstick.
+     */
+    @Test fun lipstickCoversTheShineOnALip() {
+        val whole = Bench.picture("portrait.jpg", 1024)
+        val side = whole.width / 2
+        val p = Bitmap.createScaledBitmap(Bitmap.createBitmap(whole, whole.width / 4, 0, side, side), 720, 720, true)
+        val pts = points(p)
+        val f = FaceShape(pts, p.width.toFloat() / p.height)
+        // On the thickest part of the lower lip, within it.
+        val x = (f.x(17) + f.x(14)) / 2 * p.width
+        val y = (f.y(17) + f.y(14)) / 2 * p.height
+        val thick = f.distance(17, 14) * p.height
+        android.graphics.Canvas(p).drawOval(
+            x - thick, y - thick * 0.2f, x + thick, y + thick * 0.2f,
+            android.graphics.Paint().apply { color = Color.rgb(214, 200, 198) },
+        )
+        val b = bench(FakeFinders(makeFace = {
+            object : FaceFinder {
+                override fun find(picture: Bitmap, timeMs: Long) = pts
+                override fun close() {}
+            }
+        }))
+        b.engine.apply(EffectParams(lipstick = red))
+        val before = untouched(p)
+        val after = b.settle(p)
+        Bench.save("lip-shine", after)
+        for (dx in listOf(-0.6f, 0f, 0.6f)) {
+            val at = before.getPixel((x + dx * thick).toInt(), y.toInt())
+            val now = after.getPixel(((x + dx * thick) / p.width * after.width).toInt(), (y / p.height * after.height).toInt())
+            println("EFFECTS shine at $dx: ${Integer.toHexString(at)} -> ${Integer.toHexString(now)}")
+            assertTrue("the shine at $dx was left bare", Color.green(at) - Color.green(now) > 60)
+        }
+    }
+
+    /**
      * A drawn mouth, wide open, with dull yellowish teeth right up to the
      * lips: nothing about their colour says "teeth". And the lip's edge a
      * little further out than the points say, as it is on real faces.
