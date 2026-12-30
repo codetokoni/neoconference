@@ -66,6 +66,57 @@ class BackgroundProtectionTest {
         assertTrue(b.seen.count { Room.blue(it.picture) > 20_000 } > b.seen.size / 2)
     }
 
+    /**
+     * The next picture is started before the last is finished, and each still
+     * goes out with its own outline: the finder here reads the first only
+     * when the second is already waiting, with the person somewhere else.
+     */
+    @Test fun twoPicturesAtOnceKeepTheirOwnOutlines() {
+        val good = BlueFinder()
+        val gate = java.util.concurrent.Semaphore(0)
+        val begun = java.util.concurrent.atomic.AtomicInteger()
+        val ended = java.util.concurrent.atomic.AtomicInteger()
+        val hold = java.util.concurrent.atomic.AtomicBoolean()
+        val b = bench(FakeFinders({
+            object : PersonFinder {
+                override fun find(picture: Bitmap, timeMs: Long): PersonMask? {
+                    begun.incrementAndGet()
+                    if (hold.get()) gate.acquire()
+                    return good.find(picture, timeMs).also { ended.incrementAndGet() }
+                }
+                override fun close() {}
+            }
+        }))
+        fun wait(what: String, done: () -> Boolean) {
+            val end = SystemClock.elapsedRealtime() + 10_000
+            while (!done()) {
+                assertTrue("never: $what", SystemClock.elapsedRealtime() < end)
+                SystemClock.sleep(5)
+            }
+            SystemClock.sleep(50)
+        }
+        b.engine.apply(protect)
+        b.settle(Room.picture(at = 220), more = 100)
+        wait("nothing left to look at") { begun.get() == ended.get() }
+        val before = begun.get()
+        hold.set(true)
+        b.push(Room.picture(at = 0))
+        b.push(Room.picture(at = 440))
+        wait("the first is begun") { begun.get() == before + 1 }
+        gate.release()
+        wait("the second is begun with no other picture from the camera") { begun.get() == before + 2 }
+        gate.release()
+        wait("both are finished") { ended.get() == before + 2 }
+        hold.set(false)
+        b.seen.clear()
+        b.push(Room.picture(at = 220))
+        b.push(Room.picture(at = 220))
+        assertNoRoom(b, "two at once")
+        val (first, second) = b.seen.map { it.picture }
+        assertTrue("the first is not shown first", Color.blue(first.getPixel(90, 300)) > 150)
+        assertTrue("the second is not shown after it", Color.blue(second.getPixel(530, 300)) > 150)
+    }
+
     @Test fun aNewCameraIsSafeFromItsFirstFrame() {
         val b = bench(FakeFinders({ BlueFinder(delay = 120) }))
         b.engine.apply(protect)

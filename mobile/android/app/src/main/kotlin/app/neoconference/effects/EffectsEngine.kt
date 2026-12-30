@@ -252,6 +252,9 @@ internal class EffectsEngine(
         @Volatile var person: Finding<PersonMask> = Finding.skipped()
         @Volatile var face: Finding<FloatArray> = Finding.skipped()
         val done get() = person.done && face.done
+        /** What the finders read. Its own: the next picture is made while they do. */
+        var forPerson: Bitmap? = null
+        var forFace: Bitmap? = null
     }
 
     private class Finding<T>(val done: Boolean, val value: T?, val asked: Boolean, val failed: Boolean) {
@@ -267,7 +270,12 @@ internal class EffectsEngine(
     /** A picture that has been looked at, with the mask cut from it. */
     private class Shot(val id: Long, val pic: Tex, val shape: Geometry, val at: Long, val masked: Boolean)
 
-    private var job: Job? = null
+    /**
+     * Oldest first, and shown in that order, one for each camera picture. Two,
+     * so that a finder needing nearly as long as the camera takes between
+     * pictures does not lose one each time it is a moment late.
+     */
+    private val jobs = ArrayDeque<Job>()
     private var shot: Shot? = null
     private var mask = 0
     private var lastMask: IntArray? = null
@@ -283,8 +291,9 @@ internal class EffectsEngine(
 
     /** Milliseconds, for what depends on the pace of the camera. Tests step it by hand. */
     internal var pace: () -> Long = SystemClock::elapsedRealtime
-    private var personPicture: Bitmap? = null
-    private var facePicture: Bitmap? = null
+    /** Pictures the finders are done with, to be used again. */
+    private val personSpare = ArrayDeque<Bitmap>()
+    private val faceSpare = ArrayDeque<Bitmap>()
     private val sent = Drawn()
     private val shown = Drawn()
 
@@ -307,20 +316,19 @@ internal class EffectsEngine(
         val c = core
         sent.clear()
         shown.clear()
-        val j = job
+        val left = jobs.map { it.pic }
         val s = shot
-        job = null
+        jobs.clear()
         shot = null
         lastMask = null
         face = null
         faceSeen = false
         faceShown = 0f
-        // The finders may still be reading these.
-        personPicture = null
-        facePicture = null
-        if (c != null && (j != null || s != null)) runCatching {
+        personSpare.clear()
+        faceSpare.clear()
+        if (c != null && (left.isNotEmpty() || s != null)) runCatching {
             c.gl.run {
-                c.gl.release(j?.pic)
+                left.forEach { c.gl.release(it) }
                 c.gl.release(s?.pic)
             }
         }
@@ -335,7 +343,8 @@ internal class EffectsEngine(
         takeFindings(c, now)
         // While a model is still opening, waiting for it says nothing about the phone.
         val ready = (!wantPerson || personWorker.answered) && (!wantFace || faceWorker.answered)
-        if (ready) missed.picture(frame.timestampNs, busy = job != null)
+        val room = jobs.size < if (ready && q.pictureEveryMs == 0L) 2 else 1
+        if (ready) missed.picture(frame.timestampNs, busy = !room)
         if (!wantFace) {
             face = null
             faceSeen = false
@@ -352,14 +361,14 @@ internal class EffectsEngine(
             else -> q.faceEveryMs - SLACK_MS
         }
         val lookNow = (wantPerson && personWorker.usable) || (wantFace && faceWorker.usable)
-        if (job == null && lookNow && now - lastJobAt >= every) {
+        if (room && lookNow && now - lastJobAt >= every) {
             lastJobAt = now
             worked = true
             val pic = c.painter.picture(frame, q.maxHeight)
             val j = Job(++ids, pic, geometry, now)
             if (wantPerson && personWorker.usable) {
-                val b = c.painter.small(pic, 256, 256, personPicture)
-                personPicture = b
+                val b = c.painter.small(pic, 256, 256, personSpare.removeLastOrNull())
+                j.forPerson = b
                 j.person = Finding.waiting()
                 personWorker.submit { finder, time -> finder.find(b, time) }.onResult { value, failed ->
                     j.person = Finding(true, value, asked = true, failed = failed)
@@ -369,14 +378,14 @@ internal class EffectsEngine(
                 lastFaceAt = now
                 val long = if (q.fullSkin) 480 else 320
                 val k = minOf(1f, long.toFloat() / maxOf(pic.w, pic.h))
-                val b = c.painter.small(pic, maxOf(2, (pic.w * k).toInt()), maxOf(2, (pic.h * k).toInt()), facePicture)
-                facePicture = b
+                val b = c.painter.small(pic, maxOf(2, (pic.w * k).toInt()), maxOf(2, (pic.h * k).toInt()), faceSpare.removeLastOrNull())
+                j.forFace = b
                 j.face = Finding.waiting()
                 faceWorker.submit { finder, time -> finder.find(b, time) }.onResult { value, failed ->
                     j.face = Finding(true, value, asked = true, failed = failed)
                 }
             }
-            job = j
+            jobs += j
         }
 
         val passed = if (lastDrawAt == 0L) 0L else now - lastDrawAt
@@ -442,22 +451,24 @@ internal class EffectsEngine(
     /** Other contexts read what was drawn next; it must be complete by then. */
     private fun finish() = GLES20.glFinish()
 
-    /** Takes in what the finders made of the last picture. */
+    /** Takes in what the finders made of the oldest picture they have. */
     private fun takeFindings(c: Core, now: Long) {
-        val j = job ?: return
+        val j = jobs.firstOrNull() ?: return
         if (!j.done) {
             val opening = (!j.person.done && !personWorker.answered) || (!j.face.done && !faceWorker.answered)
             val limit = if (opening) OPENING_MS else STALL_MS
             if (now - j.at < limit) return
             if (!j.person.done) personWorker.stuck(now)
             if (!j.face.done) faceWorker.stuck(now)
-            personPicture = null
-            facePicture = null
-            job = null
-            c.gl.release(j.pic)
+            // The one behind it waits for the same finder. What they were
+            // given is not used again: they may still be reading it.
+            jobs.forEach { c.gl.release(it.pic) }
+            jobs.clear()
             return
         }
-        job = null
+        jobs.removeFirst()
+        j.forPerson?.let(personSpare::addLast)
+        j.forFace?.let(faceSpare::addLast)
         analysisMs = ease(analysisMs, maxOf(personWorker.lastMs.takeIf { j.person.asked } ?: 0f, faceWorker.lastMs.takeIf { j.face.asked } ?: 0f))
 
         var masked = false
