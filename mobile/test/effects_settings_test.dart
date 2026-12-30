@@ -99,7 +99,7 @@ void main() {
       final theirs = _literal(web, 'LOOK_NUMBERS')! as Map<String, Object?>;
       final source = File('${kotlin.path}/Shaders.kt').readAsStringSync();
       final ours = <String, Object?>{'original': plain};
-      for (final m in RegExp(r'"(\w+)" to Look\((.*)\),\n').allMatches(source)) {
+      for (final m in RegExp(r'"(\w+)" to Look\((.*)\),\r?\n').allMatches(source)) {
         final values = {...plain};
         for (final v in RegExp(r'(\w+) = (?:floatArrayOf\(([^)]*)\)|([\d.]+)f)').allMatches(m[2]!)) {
           num n(String s) => num.parse(s.trim().replaceAll('f', ''));
