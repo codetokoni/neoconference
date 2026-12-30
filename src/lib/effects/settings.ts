@@ -407,6 +407,16 @@ export const QUALITY: Record<Exclude<PerformanceMode, 'auto'>, QualityLevel> = {
 };
 
 /**
+ * What automatic mode is told a picture took. Taking long is not being late: a
+ * camera in a dim room gives a picture every 67 ms, and a computer that needs
+ * 40 misses none. With none missed it does not go down, and from the lightest
+ * it tries the next one up. `missed`: the share of pictures that came while the
+ * one before was still being worked on. (The Android app has the same rule.)
+ */
+export const lateness = (ms: number, missed: number, level: Exclude<PerformanceMode, 'auto'>): number =>
+  missed < 0.1 ? Math.min(ms, level === 'saver' ? 20 : 33) : ms;
+
+/**
  * Automatic mode: from how long frames take, step down quickly when they do
  * not fit, and up again only after a long steady stretch, so it does not
  * swing. The background stays protected at every level: only sizes and how

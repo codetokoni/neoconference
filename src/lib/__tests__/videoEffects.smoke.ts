@@ -216,6 +216,20 @@ async function main() {
     assert.deepEqual(run(10, 60), [], "so it is not tried again for a while");
   });
 
+  await t("a slow camera is not a slow computer", () => {
+    assert.equal(S.lateness(40, 0, "balanced"), 33, "none missed: not slow");
+    assert.equal(S.lateness(40, 0.5, "balanced"), 40, "every other one missed: slow");
+    assert.equal(S.lateness(9, 0, "high"), 9);
+    const q = new S.AutoQuality("balanced");
+    const run = (ms: number, missed: number, from: number, to: number) => {
+      for (let now = from; now < to; now += 100) q.sample(S.lateness(ms, missed, q.level), now);
+      return q.level;
+    };
+    assert.equal(run(40, 0.02, 0, 60_000), "balanced");
+    assert.equal(run(40, 0.5, 60_000, 63_000), "saver");
+    assert.equal(run(40, 0.02, 63_000, 75_000), "balanced", "and not left there for good");
+  });
+
   finished = true;
   console.log(`\n${n} checks passed`);
 }

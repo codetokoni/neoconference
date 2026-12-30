@@ -7,7 +7,7 @@ import { cleanEffects, EFFECTS_OFF, type EffectsSettings } from "../../src/lib/e
 type RGB = [number, number, number];
 
 /** A camera whose picture the test decides. */
-function camera(first: Partial<Drawn> = {}, w = 640, h = 360) {
+function camera(first: Partial<Drawn> = {}, w = 640, h = 360, every = 33) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -20,7 +20,7 @@ function camera(first: Partial<Drawn> = {}, w = 640, h = 360) {
   };
   paint();
   const track = canvas.captureStream(30).getVideoTracks()[0];
-  const timer = setInterval(paint, 33);
+  const timer = setInterval(paint, every);
   return {
     canvas,
     track,

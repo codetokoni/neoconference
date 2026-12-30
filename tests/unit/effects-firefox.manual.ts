@@ -72,7 +72,20 @@ async function check() {
   const all = { person: e.status.person, face: e.status.face, supported: e.status.supported, level: e.status.level, ms: +e.ms.toFixed(1) };
   w.stop();
   e.stop();
-  return { agent: navigator.userAgent.split(" ").pop(), chromePath: "MediaStreamTrackProcessor" in window, readyMs, picturesASecond: +fps.toFixed(1), roomWhileLoading: +first.toFixed(4), roomAfter: +after.toFixed(4), corner: corner.map(Math.round), faceColour: face.map(Math.round), lips: { bare: bare.map(Math.round), made: made.map(Math.round) }, ...all };
+  // Automatic quality: a finder needing 45 ms, with a slow camera and then a quick one.
+  const automatic: string[] = [];
+  for (const every of [150, 33]) {
+    const slow = f.camera({}, 320, 180, every);
+    const a = new f.EffectsEngine(f.pictures as never);
+    Object.assign(a, { warm: () => {}, finders: { person: { state: "ready", close: () => {} } }, findPerson: () => f.wait(45) });
+    a.setSettings(f.merge({ background: teal }));
+    a.start(slow.track, { output: true });
+    await f.until(() => a.drawn > 45 || a.status.level === "saver");
+    automatic.push(`a picture every ${every} ms: ${a.status.level}, ${Math.round(a.ms)} ms each, ${Math.round(a.missed * 100)}% missed`);
+    a.stop();
+    slow.stop();
+  }
+  return { automatic, agent: navigator.userAgent.split(" ").pop(), chromePath: "MediaStreamTrackProcessor" in window, readyMs, picturesASecond: +fps.toFixed(1), roomWhileLoading: +first.toFixed(4), roomAfter: +after.toFixed(4), corner: corner.map(Math.round), faceColour: face.map(Math.round), lips: { bare: bare.map(Math.round), made: made.map(Math.round) }, ...all };
 }
 
 (async () => {
