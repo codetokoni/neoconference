@@ -315,3 +315,28 @@ test("a private preview is drawn from the draft, and is never what is sent", asy
   expect(Math.max(...r.bare)).toBeGreaterThan(200);
   expect(r.out).toBeLessThan(EDGE);
 });
+
+/** A finder that needs 45 ms, whatever the computer: only the camera differs. */
+for (const way of ["straight from the camera", "in the way other browsers do it"]) {
+  test(`automatic quality goes down for pictures missed, not for a slow camera: ${way}`, async ({ page }) => {
+    const levels = await page.evaluate(async (direct) => {
+      const { __fx: f } = window as unknown as W;
+      if (!direct) delete (window as unknown as Record<string, unknown>).MediaStreamTrackProcessor;
+      const out: { level: string; missed: number; ms: number }[] = [];
+      for (const every of [150, 33]) {
+        const cam = f.camera({}, 320, 180, every);
+        const e = new f.EffectsEngine(f.pictures as never);
+        Object.assign(e, { warm: () => {}, finders: { person: { state: "ready", close: () => {} } }, findPerson: () => f.wait(45) });
+        e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+        e.start(cam.track, { output: true });
+        await f.until(() => e.drawn > 45 || e.status.level === "saver");
+        out.push({ level: e.status.level, missed: e.missed, ms: e.ms });
+        e.stop();
+        cam.stop();
+      }
+      return out;
+    }, way === "straight from the camera");
+    expect(levels[0].ms, JSON.stringify(levels)).toBeGreaterThan(40);
+    expect(levels.map((l) => l.level), JSON.stringify(levels)).toEqual(["balanced", "saver"]);
+  });
+}

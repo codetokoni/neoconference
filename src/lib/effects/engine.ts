@@ -20,7 +20,7 @@ import { MAX_FACES, type FinderKind } from './finder';
 import { FinderClient } from './finderClient';
 import { dropPatches, steady } from './outline';
 import { effectsSupported, makeCanvas, pictureKey, Renderer, type Picture } from './renderer';
-import { AutoQuality, backgroundActive, effectNeeds, EFFECTS_OFF, QUALITY, type Background, type EffectNeeds, type EffectsSettings, type PerformanceMode, type QualityLevel } from './settings';
+import { AutoQuality, backgroundActive, effectNeeds, EFFECTS_OFF, lateness, QUALITY, type Background, type EffectNeeds, type EffectsSettings, type PerformanceMode, type QualityLevel } from './settings';
 
 export type PartState = 'off' | 'loading' | 'ready' | 'failed';
 export interface EngineStatus {
@@ -47,6 +47,8 @@ const direct = (): { Reader: ReaderClass; Writer: WriterClass } | null => {
 
 /** Power saving: fewer pictures. An outline is never stretched over a later picture. */
 const SAVER_EVERY_MS = 55;
+/** A picture handed over within this time had been waiting. */
+const WAITING_MS = 3;
 /** An answer missed now and then: the last outline is still good for this long. */
 const OUTLINE_KEEPS_MS = 90;
 /** A finder nobody needs any more is let go after this. */
@@ -79,6 +81,8 @@ export class EffectsEngine {
   /** Smoothed time for one picture (ms), and pictures a second. */
   ms = 0;
   fps = 0;
+  /** The share of the camera's pictures that came while the one before was still being worked on. */
+  missed = 0;
   /** Pictures drawn since the start; tests and the panel read it. */
   drawn = 0;
 
@@ -262,7 +266,7 @@ export class EffectsEngine {
     this.rendererTries = 0;
     this.mask = null;
     this.tracker.reset();
-    this.fps = this.ms = this.drawn = 0;
+    this.fps = this.ms = this.missed = this.drawn = 0;
     this.say({ person: 'off', face: 'off', picture: 'off' });
   }
 
@@ -279,8 +283,11 @@ export class EffectsEngine {
     run.end.push(() => void reader.cancel().catch(() => {}));
     void (async () => {
       for (;;) {
+        const asked = performance.now();
         const { value: frame, done } = await reader.read();
         if (done || !frame) return;
+        // No wait: it was here already.
+        this.came(performance.now() - asked < WAITING_MS);
         try {
           if (run.over) return;
           const size = [frame.displayWidth, frame.displayHeight] as const;
@@ -324,12 +331,28 @@ export class EffectsEngine {
     play();
     let busy = false;
     let last = -1;
+    let late = false;
+    // Which picture it is. Firefox's clock runs on between two, so they are
+    // counted; but not while the tab is hidden, when nobody is told of them.
+    let count = 0;
+    let countedAt = -Infinity;
+    const counted = () => {
+      if (run.over) return;
+      count++;
+      countedAt = performance.now();
+      video.requestVideoFrameCallback(counted);
+    };
+    video.requestVideoFrameCallback?.(counted);
+    const nth = () => (performance.now() - countedAt < 1000 ? count : video.currentTime);
     run.end.push(
       metronome(33, () => {
-        if (busy || run.over) return;
+        if (run.over) return;
+        if (busy) return void (late ||= nth() !== last);
         if (video.paused) play();
-        if (video.readyState < 2 || !video.videoWidth || video.currentTime === last) return;
-        last = video.currentTime;
+        if (video.readyState < 2 || !video.videoWidth || nth() === last) return;
+        last = nth();
+        this.came(late);
+        late = false;
         busy = true;
         this.process(run, video, video.videoWidth, video.videoHeight)
           .then((drawn) => {
@@ -350,6 +373,11 @@ export class EffectsEngine {
         video.srcObject = null;
       },
     );
+  }
+
+  /** For each picture from the camera, whether it had to wait for the one before. */
+  private came(late: boolean): void {
+    this.missed += ((late ? 1 : 0) - this.missed) * 0.08;
   }
 
   /* ---- one picture ---- */
@@ -431,7 +459,7 @@ export class EffectsEngine {
     if (this.lastDrawAt && gap < 2000) this.fps = this.fps ? this.fps * 0.92 + (1000 / gap) * 0.08 : 1000 / gap;
     this.lastDrawAt = now;
     // Not the first few: loading the drawing programs says nothing about the rest.
-    if (this.mode === 'auto' && this.drawn > 20 && this.auto.sample(this.ms, now)) this.say({ level: this.auto.level });
+    if (this.mode === 'auto' && this.drawn > 20 && this.auto.sample(lateness(this.ms, this.missed, this.auto.level), now)) this.say({ level: this.auto.level });
     return renderer.canvas as Picture;
   }
   private coverNow = false;
