@@ -10,23 +10,26 @@
 // face can be looked for at the same time in two workers.
 
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import { LANDMARKS, MAX_FACES, MODELS, WASM_BASE, type Finder, type FinderKind, type PersonResult } from './finder';
+import { FOUND_FACES, LANDMARKS, MODELS, WASM_BASE, type Finder, type FinderKind, type PersonResult } from './finder';
 
 /** `origin`: the site's address, as a worker's own address may be a blob. */
 export async function loadFinder(kind: FinderKind, origin: string): Promise<Finder> {
   const files = await FilesetResolver.forVisionTasks(origin + WASM_BASE);
-  const baseOptions = { modelAssetPath: origin + MODELS[kind], delegate: 'CPU' as const };
+  const baseOptions = (model: keyof typeof MODELS) => ({ modelAssetPath: origin + MODELS[model], delegate: 'CPU' as const });
   if (kind === 'person') {
-    const task = await ImageSegmenter.createFromOptions(files, {
-      baseOptions,
-      runningMode: 'VIDEO',
-      outputCategoryMask: false,
-      outputConfidenceMasks: true,
-    });
+    const open = (model: 'person' | 'personWide') =>
+      ImageSegmenter.createFromOptions(files, {
+        baseOptions: baseOptions(model),
+        runningMode: 'VIDEO',
+        outputCategoryMask: false,
+        outputConfidenceMasks: true,
+      });
+    // Both at once: a phone that is turned changes from one to the other.
+    const [wide, square] = await Promise.all([open('personWide'), open('person')]);
     return {
       find(image, at) {
         let out: PersonResult | null = null;
-        task.segmentForVideo(image, at, (r) => {
+        (image.width > image.height ? wide : square).segmentForVideo(image, at, (r) => {
           const m = r.confidenceMasks?.[0];
           if (!m) return;
           const f = m.getAsFloat32Array();
@@ -37,13 +40,16 @@ export async function loadFinder(kind: FinderKind, origin: string): Promise<Find
         if (!out) throw new Error('no mask');
         return out;
       },
-      close: () => task.close(),
+      close: () => {
+        wide.close();
+        square.close();
+      },
     };
   }
   const task = await FaceLandmarker.createFromOptions(files, {
-    baseOptions,
+    baseOptions: baseOptions('face'),
     runningMode: 'VIDEO',
-    numFaces: MAX_FACES,
+    numFaces: FOUND_FACES,
     minFaceDetectionConfidence: 0.5,
     minFacePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,

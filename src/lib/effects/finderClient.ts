@@ -125,6 +125,11 @@ export class FinderClient {
     if (this.misses >= MISSES) this.fail(why || 'no answers');
   }
 
+  /** Still looking at the last picture it was given. */
+  get busy(): boolean {
+    return !!this.waiting;
+  }
+
   /** Looks at one picture (and closes it). Null when it could not. */
   find(image: ImageBitmap, now: number): Promise<FinderResult | null> {
     if (this.state !== 'ready' || this.waiting) {

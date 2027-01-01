@@ -316,6 +316,152 @@ test("a private preview is drawn from the draft, and is never what is sent", asy
   expect(r.out).toBeLessThan(EDGE);
 });
 
+for (const slowFace of [false, true])
+  test(`the next picture is begun before the last is finished, and each goes out with its own outline${slowFace ? ": also when a face takes long" : ""}`, async ({ page }) => {
+    const r = await page.evaluate(async (slowFace) => {
+      const { __fx: f } = window as unknown as W;
+      // Ten pictures a second. Finding takes 60 ms and the rest 55, and both more on a busy computer: too slow one after the other.
+      const cam = f.camera({}, 640, 360, 100);
+      let n = 0;
+      const moving = setInterval(() => cam.set({ x: n++ % 2 ? 0.3 : 0.7 }), 100);
+      const e = new f.EffectsEngine(f.pictures as never);
+      const x = e as unknown as { finish: (...a: unknown[]) => Promise<unknown>; finders: unknown; warm: () => void };
+      const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      let asked = 0;
+      let most = 0;
+      let open = 0;
+      x.warm = () => {};
+      x.finders = {
+        person: {
+          state: "ready",
+          close: () => {},
+          // Everything that is not the wall, in the very picture it was given.
+          find: async (b: ImageBitmap) => {
+            asked++;
+            const [width, height] = [b.width, b.height];
+            Object.assign(c.canvas, { width, height });
+            c.drawImage(b, 0, 0);
+            b.close();
+            const d = c.getImageData(0, 0, width, height).data;
+            const wall = (i: number) => (d[i] > 150 && d[i + 2] > 150 && d[i + 1] < 110) || (d[i + 1] > 150 && d[i] < 110 && d[i + 2] < 110);
+            const mask = Uint8Array.from({ length: width * height }, (_, i) => (wall(i * 4) ? 0 : 255));
+            await f.wait(60);
+            return { kind: "person", mask, width, height };
+          },
+        },
+      };
+      // The next picture's person is found while this one still waits for its face.
+      let busy = false;
+      if (slowFace)
+        Object.assign(x.finders as object, {
+          face: {
+            state: "ready",
+            close: () => {},
+            get busy() {
+              return busy;
+            },
+            find: async (b: ImageBitmap) => {
+              b.close();
+              busy = true;
+              await f.wait(230);
+              busy = false;
+              return { kind: "face", points: new Float32Array(0), faces: 0 };
+            },
+          },
+        });
+      const finish = x.finish.bind(e);
+      x.finish = async (...a) => {
+        most = Math.max(most, ++open);
+        const drawn = await finish(...a);
+        await f.wait(55);
+        open--;
+        return drawn;
+      };
+      e.setMode("balanced");
+      e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" }, ...(slowFace ? { lenses: { eyes: "sunglasses" } as never } : {}) }));
+      e.start(cam.track, { output: true });
+      const w = f.watch(e.output!);
+      await f.until(() => w.seen.length > 40);
+      clearInterval(moving);
+      return { missed: e.missed, asked, most, walls: w.seen.map((s) => s.wall), person: f.average(w.last, 0.5, 0.95) };
+    }, slowFace);
+    if (!slowFace) expect(r.missed, JSON.stringify(r)).toBeLessThan(0.1);
+    // They are drawn one after the other all the same.
+    expect(r.most).toBe(1);
+    // Half the picture away from where the one before or after was.
+    expect(Math.max(...r.walls)).toBeLessThan(EDGE);
+  });
+
+test("somebody beside the person stays in the picture once their face is seen, and no shape without one does", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const [me, other] = [f.camera(), f.camera({ skin: "#8a5a3c" })];
+    const both = document.createElement("canvas");
+    Object.assign(both, { width: 640, height: 360 });
+    const c = both.getContext("2d")!;
+    let faceless = true;
+    const timer = setInterval(() => {
+      c.drawImage(me.canvas, 140, 0, 360, 360, 0, 0, 360, 360);
+      c.drawImage(other.canvas, 180, 0, 280, 360, 360, 0, 280, 360);
+      // A head of hair and no face: as sure a person to the finder as the other one.
+      if (!faceless) return;
+      c.fillStyle = "#1d1512";
+      c.beginPath();
+      c.ellipse(500, 158, 78, 100, 0, 0, Math.PI * 2);
+      c.fill();
+    }, 33);
+    const e = new f.EffectsEngine(f.pictures as never);
+    e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+    e.start(both.captureStream(30).getVideoTracks()[0], { output: true });
+    const w = f.watch(e.output!);
+    await f.until(() => e.status.person === "ready");
+    await f.settle(w, 1500, 20);
+    const look = () => ({ me: f.average(w.last, 180 / 640, 0.42), body: f.average(w.last, 500 / 640, 0.93), head: f.average(w.last, 500 / 640, 0.42) });
+    const turned = look();
+    const found = (e as unknown as { people: { asking: boolean } }).people.asking;
+    // By now a face has been looked for, and none was there.
+    await f.until(() => (e as unknown as { finders: { face?: { state: string } } }).finders.face?.state === "ready");
+    await f.settle(w, 1200, 15);
+    faceless = false;
+    await f.settle(w, 3000, 30);
+    const somebody = look();
+    clearInterval(timer);
+    return { found, turned, somebody, face: e.status.face };
+  });
+  const wall = [14, 116, 144];
+  const isWall = (c: number[]) => Math.max(...c.map((v, i) => Math.abs(v - wall[i]))) < 12;
+  const why = JSON.stringify({ turned: r.turned, somebody: r.somebody });
+  expect(r.found, "the finder took it for a person").toBe(true);
+  expect(isWall(r.turned.me), why).toBe(false);
+  expect(isWall(r.turned.body), why).toBe(true);
+  expect(isWall(r.turned.head), why).toBe(true);
+  expect(isWall(r.somebody.me), why).toBe(false);
+  expect(isWall(r.somebody.body), why).toBe(false);
+  expect(isWall(r.somebody.head), why).toBe(false);
+  // Looking for faces to tell them apart is not an effect of the person's own.
+  expect(r.face).toBe("off");
+});
+
+test("a computer busy loading a finder is not a slow computer", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera({}, 320, 180, 33);
+    const e = new f.EffectsEngine(f.pictures as never);
+    let turn: Promise<unknown> = Promise.resolve();
+    const face = { state: "loading", busy: true, close: () => {} };
+    Object.assign(e, { warm: () => {}, finders: { person: { state: "ready", close: () => {} }, face }, findPerson: () => (turn = turn.then(() => f.wait(60))) });
+    e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
+    e.start(cam.track, { output: true });
+    await f.until(() => e.drawn > 70);
+    const loading = { level: e.status.level, missed: e.missed };
+    face.state = "ready";
+    await f.until(() => e.status.level === "saver");
+    return loading;
+  });
+  expect(r.missed).toBeGreaterThan(0.1);
+  expect(r.level).toBe("balanced");
+});
+
 /** A finder that needs 45 ms, whatever the computer: only the camera differs. */
 for (const way of ["straight from the camera", "in the way other browsers do it"]) {
   test(`automatic quality goes down for pictures missed, not for a slow camera: ${way}`, async ({ page }) => {
@@ -326,10 +472,12 @@ for (const way of ["straight from the camera", "in the way other browsers do it"
       for (const every of [150, 33]) {
         const cam = f.camera({}, 320, 180, every);
         const e = new f.EffectsEngine(f.pictures as never);
-        Object.assign(e, { warm: () => {}, finders: { person: { state: "ready", close: () => {} } }, findPerson: () => f.wait(45) });
+        // One at a time, as the finder is.
+        let turn: Promise<unknown> = Promise.resolve();
+        Object.assign(e, { warm: () => {}, finders: { person: { state: "ready", close: () => {} } }, findPerson: () => (turn = turn.then(() => f.wait(45))) });
         e.setSettings(f.merge({ background: { type: "colour", colour: "#0e7490" } }));
         e.start(cam.track, { output: true });
-        await f.until(() => e.drawn > 45 || e.status.level === "saver");
+        await f.until(() => e.drawn > 90 || e.status.level === "saver");
         out.push({ level: e.status.level, missed: e.missed, ms: e.ms });
         e.stop();
         cam.stop();
