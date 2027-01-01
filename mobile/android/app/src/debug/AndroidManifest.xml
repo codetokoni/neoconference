@@ -4,4 +4,9 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Only for tool/share_camera_check.sh. Not in a release build. -->
+    <application>
+        <activity android:name=".ShareCameraCheck" android:exported="true"/>
+    </application>
 </manifest>

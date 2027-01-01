@@ -228,6 +228,11 @@ void main() {
     expect(src, contains('prepare: MeetingPresence.instance.beginScreenShare,'));
     expect(src, contains('release: MeetingPresence.instance.endScreenShare,'));
     expect(src, contains('await Helper.requestCapturePermission()'));
+    // The camera of a covered presenter: tool/share_camera_check.sh shows it.
+    expect(
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+      contains('foregroundServiceType="mediaPlayback|microphone|camera|mediaProjection"'),
+    );
     expect(src, contains('..on<LocalTrackUnpublishedEvent>('));
     expect(src, contains('unawaited(_shareFlow.ended());'));
     expect(src, contains('_shareFlow.reconnected()'));
