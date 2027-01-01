@@ -228,6 +228,42 @@ test("choices change on the same track, and lipstick stays off the teeth", async
   expect(moved(r.back.lip, r.bare.lip)).toBeLessThan(5);
 });
 
+// A slow camera as well: the next picture comes late in the time the last one's face is looked for.
+for (const every of [33, 240]) test(`makeup stays on, however long a computer takes to find the face: a picture every ${every} ms`, async ({ page }) => {
+  const r = await page.evaluate(async (every) => {
+    const { __fx: f } = window as unknown as W;
+    const cam = f.camera({}, 640, 360, every);
+    const e = new f.EffectsEngine(f.pictures as never);
+    e.setMode("balanced");
+    e.setSettings(f.merge({ makeup: { lipstick: { shade: "red", amount: 100 } } as never }));
+    e.start(cam.track, { output: true });
+    const x = e as unknown as { finders: { face: { find: (...a: unknown[]) => Promise<unknown> } }; tracker: { at: (...a: unknown[]) => { shown: number }[] } };
+    await f.until(() => e.status.face === "ready");
+    const face = x.finders.face;
+    const find = face.find.bind(face);
+    let open = 0;
+    Object.defineProperty(face, "busy", { get: () => open > 0 });
+    face.find = async (...a) => {
+      open++;
+      const found = await find(...a);
+      await f.wait(400);
+      open--;
+      return found;
+    };
+    const at = x.tracker.at.bind(x.tracker);
+    const shown: number[] = [];
+    x.tracker.at = (...a) => {
+      const faces = at(...a);
+      shown.push(faces[0]?.shown ?? 0);
+      return faces;
+    };
+    await f.until(() => shown.length >= 16);
+    return shown.slice(8);
+  }, every);
+  // From when it has faded in: every picture has all of it.
+  expect(Math.min(...r), JSON.stringify(r)).toBe(1);
+});
+
 test("touch up does not whiten: every skin tone keeps its own colour", async ({ page }) => {
   const r = await page.evaluate(async () => {
     const { __fx: f } = window as unknown as W;

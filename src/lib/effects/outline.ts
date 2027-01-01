@@ -18,6 +18,12 @@ const HAND = 0.15;
 const MAIN = 0.5;
 /** Who was at the camera stays so until something is this much bigger. */
 const STICKS = 1.3;
+/**
+ * The one at the camera fills less of the picture than this, and they are too
+ * far away for anybody's face to be found; near again only above the second.
+ */
+const FAR = 0.16;
+const NEAR = 0.19;
 /** A hand that has not moved for this long is a thing. */
 const STILL_MS = 2500;
 /** What was hidden stays so this long after it was last there, so a thing the finder is in two minds about does not blink. */
@@ -34,8 +40,10 @@ export const faceAt = (x: number, y: number, tall: number, width: number, height
  * Who stays in the picture. The finder is as sure of a jacket on a chair as of
  * a person, and it often runs the two together, so how sure it is cannot say
  * which is which. What is biggest is the person at the camera and always
- * stays, but for something about as big with a face when that has none. Any other shape stays only when a face has been seen in it: two
- * people at one camera both do, and the things behind them do not.
+ * stays, but for something about as big with a face when that has none. Any
+ * other shape stays only when a face has been seen in it: two people at one
+ * camera both do, and the things behind them do not. A family across the room
+ * is too far away for that, and there nothing of any size is hidden.
  */
 export class People {
   /** When each cell was last empty. */
@@ -44,6 +52,7 @@ export class People {
   private faceAt = new Float64Array(ALL).fill(-Infinity);
   /** Where the person at the camera was in the last picture. */
   private main = new Uint8Array(ALL);
+  private far = false;
   /** Another shape of some size is there, which only a face can keep: worth looking for one. */
   asking = false;
 
@@ -92,6 +101,7 @@ export class People {
         (s) => (before[s] > sizes[s] / 2 ? STICKS : 1),
       );
     for (let c = 0; c < ALL; c++) this.main[c] = shape[c] === main ? 1 : 0;
+    this.far = sizes[main] < ALL * (this.far ? NEAR : FAR);
     const keep = sizes.map((n, s) => {
       if (s === main) return true;
       const share = n / sizes[main];
@@ -100,7 +110,7 @@ export class People {
       if (joined[main].has(s) && share < ARM && !(wasHidden && isStill)) return true;
       if (share < SMALL) return false;
       this.asking = true;
-      if (!faces || face[s] > n / 2) return true;
+      if (!faces || face[s] > n / 2 || (this.far && share >= ARM)) return true;
       return share < HAND && !wasHidden && !isStill;
     });
     for (let c = 0; c < ALL; c++) {
@@ -117,7 +127,7 @@ export class People {
   reset(): void {
     for (const a of [this.emptyAt, this.hiddenAt, this.faceAt]) a.fill(-Infinity);
     this.main.fill(0);
-    this.asking = false;
+    this.asking = this.far = false;
   }
 }
 

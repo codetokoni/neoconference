@@ -510,7 +510,9 @@ export class EffectsEngine {
     const outlined = !!outline;
     if (job.outline) this.lastShown = job.outline;
     renderer.setPerson(outline?.mask ?? null, outline?.width ?? 0, outline?.height ?? 0);
-    renderer.setFaces(this.tracker.at(now, dt, level.faceEveryMs));
+    // A face has gone when it was looked for and not seen; time spent looking is not that.
+    const looked = began - this.facesAt < FACES_KEEP_MS ? Math.min(began, this.facesAt) : began;
+    renderer.setFaces(this.tracker.at(looked, dt, level.faceEveryMs));
     this.coverNow = !outlined;
     this.levelNow = level;
     if (this.output) renderer.draw(this.settings, { cover: protect && !outlined, now, fullSkin: level.fullSkin });

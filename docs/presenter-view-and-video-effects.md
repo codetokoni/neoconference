@@ -38,7 +38,9 @@ The finder is as sure of a jacket on a chair as of a person, so what it finds
 is sorted once more (`outline.ts`). The biggest shape is the person at the
 camera and stays. Anything else stays only once a face has been seen in it,
 and for a minute after the last one: somebody beside them does, and things do
-not. Somebody far behind, whose face is too small to be found, is hidden too.
+not. Somebody well behind them, whose face is too small to be found, is hidden
+too. When even the nearest person is that far away (a family across the room),
+nothing of any size is hidden, and a thing beside them can show.
 
 ## Setting it up
 

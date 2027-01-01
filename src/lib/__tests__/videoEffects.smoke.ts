@@ -283,6 +283,50 @@ async function main() {
     assert.equal(at(m, ...BESIDE), 0);
   });
 
+  await t("a family across the room all stay, and nobody comes and goes as they move a little", () => {
+    const people = new People();
+    /** Two of them, the nearer one this wide; a lamp; no face to be found. */
+    const room = (wide: number, now: number) => {
+      const m = new Uint8Array(W * W);
+      box(m, 40, 128, wide, 128);
+      box(m, 150, 156, 50, 100);
+      box(m, 220, 20, 16, 24);
+      people.keep(m, W, W, [], now);
+      assert.equal(at(m, 50, 200), 255, "the nearer one");
+      assert.equal(at(m, 228, 32), 0, "the lamp");
+      return at(m, 175, 220);
+    };
+    assert.equal(room(72, 0), 255, "a seventh of the picture");
+    for (let i = 1; i < 20; i++) assert.equal(room(i % 2 ? 88 : 80, i * 50), 255, `picture ${i}`);
+    assert.equal(room(104, 1000), 0, "come near, where a face would be found");
+    assert.equal(room(88, 1050), 0, "and no further back than before");
+    assert.equal(room(72, 1100), 255);
+    people.reset();
+    assert.equal(room(88, 1150), 0, "another camera begins afresh");
+  });
+
+  await t("the app keeps and hides exactly the same (OutlineTest.kt has the same scenes and the same sum)", () => {
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    const people = new People();
+    let sum = 0;
+    for (let i = 0; i < 400; i++) {
+      const [w, h] = i % 50 < 25 ? [256, 144] : [256, 256];
+      const m = new Uint8Array(w * h);
+      for (let b = 3 + next(4); b > 0; b--) {
+        const [x, y, v] = [next(w - 8), next(h - 8), 60 + next(196)];
+        const [bw, bh] = [4 + next(Math.min(110, w - x - 4)), 4 + next(Math.min(130, h - y - 4))];
+        for (let j = y; j < y + bh; j++) m.fill(v, j * w + x, j * w + x + bw);
+      }
+      const faces = next(3) ? Array.from({ length: next(3) }, () => faceAt(next(1000) / 1000, next(1000) / 1000, 10 + next(60), w, h)) : null;
+      if (i % 90 === 89) people.reset();
+      people.keep(m, w, h, faces, i * 700);
+      for (let p = 0; p < m.length; p++) sum = (sum * 31 + m[p]) % 1000003;
+      sum = (sum * 31 + (people.asking ? 1 : 0)) % 1000003;
+    }
+    assert.equal(sum, 369728);
+  });
+
   await t("without a face finder everybody stays, and a stray patch still goes", () => {
     const m = two();
     box(m, 20, 200, 14, 14);
