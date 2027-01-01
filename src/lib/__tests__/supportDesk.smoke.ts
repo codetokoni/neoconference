@@ -27,7 +27,7 @@ g.__users = {
   user_agent: { emails: ["agent@example.com"], first: "Agnes" },
   user_analyst: { emails: ["analyst@example.com"], first: "Ana" },
   user_billing: { emails: ["billing@example.com"], first: "Bill" },
-  user_alice: { emails: ["alice@example.com"], first: "Alice", plan: "pro", metadata: { planExpiresAt: Date.UTC(2027, 0, 1) } },
+  user_alice: { emails: ["alice@example.com"], first: "Alice", plan: "pro", metadata: { planExpiresAt: Date.UTC(2099, 0, 1) } },
   user_bob: { emails: ["bob@example.com"], unverified: ["alice.old@example.com"], first: "Bob" },
 };
 
@@ -415,7 +415,7 @@ async function main() {
     assert.equal(acct.found, true, "a signed-out ticket from a verified address finds the account");
     assert.equal(acct.userId, "user_alice");
     assert.equal(acct.plan, "pro");
-    assert.equal(acct.planExpiresAt, Date.UTC(2027, 0, 1));
+    assert.equal(acct.planExpiresAt, Date.UTC(2099, 0, 1));
     assert.equal(acct.payments[0].ref, "pay_test_1");
     assert.equal(acct.meetings[0].name, "Alice standup");
     assert.equal(acct.href, "/admin/users/user_alice");
