@@ -227,7 +227,7 @@ void main() {
     final src = File('lib/src/room/room_controller.dart').readAsStringSync();
     expect(src, contains('prepare: MeetingPresence.instance.beginScreenShare,'));
     expect(src, contains('release: MeetingPresence.instance.endScreenShare,'));
-    expect(src, contains('await Helper.requestCapturePermission()'));
+    expect(src, contains('await Helper.requestCapturePermission(fullScreenOnly: true)'));
     // The camera of a covered presenter: tool/share_camera_check.sh shows it.
     expect(
       File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),

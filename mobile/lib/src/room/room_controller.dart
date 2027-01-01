@@ -2286,7 +2286,11 @@ class RoomController extends StateNotifier<RoomState> {
       await room.localParticipant?.setCameraEnabled(on);
       _syncLocalMedia();
     },
-    askConsent: () async => !MeetingPresence.supported || await Helper.requestCapturePermission(),
+    // The entire screen, with no "Share one app" on Android 14 and later:
+    // Android starts on that choice, and the others see black whenever the
+    // app that was picked is not in front or forbids screenshots.
+    askConsent: () async =>
+        !MeetingPresence.supported || await Helper.requestCapturePermission(fullScreenOnly: true),
     prepare: MeetingPresence.instance.beginScreenShare,
     release: MeetingPresence.instance.endScreenShare,
     setShare: (on) async {
