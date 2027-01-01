@@ -70,6 +70,8 @@ export interface MessageRef {
   userId?: string;
   /** A Christmas card (src/lib/comms/christmas): the environment it was sent in. */
   christmas?: string;
+  /** The same for a New Year 2027 card (src/lib/comms/new-year). */
+  newYear?: string;
 }
 
 function parse<T>(raw: unknown): T | null {

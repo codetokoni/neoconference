@@ -14,7 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { kv } from "@/lib/kv";
 import { messageRef, recordDeliveryEvent, markBounced, markInboxFull, type DeliveryEventType } from "@/lib/comms/log";
 import { applyDeliveryReport } from "@/lib/comms/sends";
-import { applyChristmasReport } from "@/lib/comms/christmas/campaign";
+import { applyGreetingReport, greetingLabel } from "@/lib/comms/greetings/all";
 import { updatePrefs } from "@/lib/comms/prefs";
 
 const TOLERANCE_S = 5 * 60;
@@ -96,14 +96,15 @@ export async function ingestWebhook(eventId: string, body: string): Promise<{ ap
   // anything else would put other apps' recipients and subjects in this
   // log and their bounces on this app's suppression list.
   if (!ref) return { applied: false, type };
+  const card = greetingLabel(ref);
   await recordDeliveryEvent({
     ts: Date.now(),
     eventId,
     type,
     resendId,
     // A card's subject has the person's name in it: neither goes in the log.
-    to: ref.christmas ? "Christmas card" : to,
-    ...(ev.data?.subject && !ref.christmas ? { subject: ev.data.subject } : {}),
+    to: card ?? to,
+    ...(ev.data?.subject && !card ? { subject: ev.data.subject } : {}),
     ...(reason ? { reason } : {}),
     ...(ref?.template ? { template: ref.template } : {}),
     ...(ref?.sendId ? { sendId: ref.sendId } : {}),
@@ -112,7 +113,7 @@ export async function ingestWebhook(eventId: string, body: string): Promise<{ ap
   if (ref?.sendId && ref.userId && typeof ref.chunk === "number") {
     await applyDeliveryReport({ sendId: ref.sendId, chunk: ref.chunk, userId: ref.userId }, type, reason);
   }
-  if (ref.christmas && ref.userId) await applyChristmasReport(ref.christmas, ref.userId, resendId, type);
+  await applyGreetingReport(ref, resendId, type);
   // A permanent bounce: announcements stop trying that address.
   if (type === "bounced" && (!ev.data?.bounce?.type || /permanent|hard/i.test(ev.data.bounce.type))) {
     for (const addr of to.split(", ").filter(Boolean)) await markBounced(addr);

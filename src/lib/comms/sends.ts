@@ -36,7 +36,7 @@ import { previewAudience, resolvePage, describeAudience, type Audience, type Aud
 import { allows, getPrefs, oneClickUrl, unsubscribeUrl, PREF_CATEGORIES, type PrefCategory, type PrefChannel } from "@/lib/comms/prefs";
 import { rememberMessage, skipReason } from "@/lib/comms/log";
 import { BRAND } from "@/lib/brand";
-import { runChristmas } from "@/lib/comms/christmas/campaign";
+import { runGreetings } from "@/lib/comms/greetings/all";
 
 export const CHUNK = 100;
 /** Above this many recipients (or "everyone") confirming needs a fresh authenticator code. */
@@ -579,9 +579,9 @@ export async function processSend(id: string, budgetMs = 8_000, maxSteps = Infin
 /** Every send with work left, for the scheduler tick and the cron. */
 export async function runCommsDispatch(budgetMs = 15_000): Promise<{ processed: ProcessResult[] }> {
   const started = Date.now();
-  // The Christmas cards, once the owner has confirmed them, share this tick.
+  // Greeting cards, once the owner has confirmed them, share this tick.
   // Neither can cost the other its turn.
-  const christmas = runChristmas(budgetMs).catch((err) => console.warn("[comms] christmas failed", err instanceof Error ? err.name : ""));
+  const greetings = runGreetings(budgetMs);
   const ids = ((await kv.smembers(ACTIVE)) ?? []).map(String);
   const processed: ProcessResult[] = [];
   for (const id of ids) {
@@ -589,7 +589,7 @@ export async function runCommsDispatch(budgetMs = 15_000): Promise<{ processed: 
     if (left <= 500) break;
     processed.push(await processSend(id, left));
   }
-  await christmas;
+  await greetings;
   return { processed };
 }
 

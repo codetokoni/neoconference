@@ -1,0 +1,33 @@
+{
+  "campaign": "new-year-2027",
+  "app": "NeoLinguaMeet",
+  "initialState": "draft",
+  "timeZone": "Africa/Lagos",
+  "asset": "master.jpg",
+  "width": 1122,
+  "height": 1550,
+  "alt": "Dear {{name}}, Happy New Year 2027 from NeoLinguaMeet. Golden light rises over Africa as waves of sound cross the horizon.",
+  "email": {
+    "subject": "Happy New Year 2027, {{name}}! A card from NeoLinguaMeet",
+    "html": "Email_template.html",
+    "contentId": "neolinguameet-new-year-2027",
+    "mimeType": "image/jpeg",
+    "text": "Happy New Year, {{name}}!\n\nThank you for bringing people together across languages and time zones with NeoLinguaMeet.\n\nGod will preserve you as you walk\nthrough the thickest darkness.\nYou are preserved forever.\nYou are preserved in Jesus Christ.\n\nWith love,\nThe NeoLinguaMeet Team\n\nUnsubscribe from greetings\n{{unsubscribeUrl}}"
+  },
+  "kingschat": {
+    "photoCaption": "Happy New Year 2027, {{name}}! 🎉\n\nGod will preserve you as you walk\nthrough the thickest darkness.\nYou are preserved forever.\nYou are preserved in Jesus Christ.\n\nWith love,\nThe NeoLinguaMeet Team",
+    "textWithLink": "Happy New Year 2027, {{name}}! 🎉\n\nGod will preserve you as you walk\nthrough the thickest darkness.\nYou are preserved forever.\nYou are preserved in Jesus Christ.\n\nWith love,\nThe NeoLinguaMeet Team\n\nOpen your New Year card\n{{cardUrl}}"
+  },
+  "outputFile": "NeoLinguaMeet_New_Year_2027.jpg",
+  "templateRevision": "personalized-v3",
+  "personalization": {
+    "required": true,
+    "salutation": "Dear {{name}},",
+    "fallback": "Friend",
+    "sourceSize": [
+      1122,
+      1402
+    ],
+    "maxLines": 2
+  }
+}
