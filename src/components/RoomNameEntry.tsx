@@ -6,6 +6,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import OpenInAppButton from "@/components/OpenInAppButton";
 import { attendanceNameProblem, cleanFullName, FULL_NAME_MAX, meetingNameProblem } from "@/lib/attendeeName";
 import GroupPicker, { GROUP_REQUIRED } from "@/components/GroupPicker";
+import JoinEffects from "@/components/effects/JoinEffects";
 
 export type RoomEntryValues = {
   username: string;
@@ -18,6 +19,7 @@ export type RoomEntryValues = {
 };
 
 const NAME_KEY = "neoconf:displayName";
+const PREVIEW_CLASS = "w-full h-full object-cover object-[center_20%] scale-x-[-1]";
 
 // Mirrors the server-side regex in /api/events/rename for client-side shortcutting.
 const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -163,6 +165,8 @@ export function RoomNameEntry({
   const videoRef = useRef<HTMLVideoElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // The camera in the preview, for Video Effects to draw on.
+  const [camera, setCamera] = useState<MediaStreamTrack | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const pencilRef = useRef<HTMLButtonElement>(null);
@@ -203,6 +207,7 @@ export function RoomNameEntry({
   const stopStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    setCamera(null);
     if (videoRef.current) videoRef.current.srcObject = null;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -236,6 +241,7 @@ export function RoomNameEntry({
         });
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;
+        setCamera(stream.getVideoTracks()[0] ?? null);
         setPermError(null);
         // After permission is granted, enumerateDevices() returns real labels;
         // re-run so device pickers can show names instead of "Camera 1".
@@ -382,7 +388,7 @@ export function RoomNameEntry({
           {/* Left: Camera preview */}
           <div className="relative aspect-square sm:aspect-video w-full rounded-3xl overflow-hidden border border-white/10 bg-black shadow-[0_0_80px_rgba(34,211,238,0.18)]">
             {video && !permError && (
-              <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover object-[center_20%] scale-x-[-1]" />
+              <video ref={videoRef} autoPlay muted playsInline className={PREVIEW_CLASS} />
             )}
             {(!video || permError) && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
@@ -397,6 +403,8 @@ export function RoomNameEntry({
                 </div>
               </div>
             )}
+
+            <JoinEffects slug={roomName} camera={permError ? null : camera} deviceId={videoDeviceId} videoClass={PREVIEW_CLASS} />
 
             <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
               <div className="px-3 py-1 rounded-full bg-black/60 backdrop-blur border border-white/10 text-[11px] uppercase tracking-[0.2em] text-cyan-300 flex items-center gap-1.5">

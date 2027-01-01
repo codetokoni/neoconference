@@ -6,6 +6,7 @@ import { CAM_LOCKED_MESSAGE, enableCamera, enableMicrophone, MIC_LOCKED_MESSAGE,
 import { HostMicControlsMobile, useIsModerator } from './MuteEveryone';
 import { useLocalParticipant } from '@livekit/components-react';
 import { useHiddenVideos } from '@/components/HiddenVideosProvider';
+import { askToShare, useScreenShare } from './ShareScreen';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -64,6 +65,10 @@ export default function MobileControlBar({ onLeave }: MobileControlBarProps) {
     // Locked (micLockClient.ts): the camera stays off and says why.
     void enableCamera(localParticipant, !isCameraEnabled);
   }, [localParticipant, isCameraEnabled]);
+
+  // Most phone browsers cannot share a screen; it is offered anyway and
+  // says so, with what can (screenShare.ts).
+  const { sharing, permitted: maySharePermitted } = useScreenShare();
 
   /* ---- More menu: runtime toolbar scan (preserved exactly) ---- */
   const refreshItems = useCallback(() => {
@@ -258,6 +263,20 @@ export default function MobileControlBar({ onLeave }: MobileControlBarProps) {
                 {it.label}
               </button>
             ))}
+            {(maySharePermitted || sharing) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  askToShare(localParticipant);
+                  setMoreOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-white hover:bg-white/5 focus:bg-white/5 transition-colors"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
+              >
+                {sharing ? 'Stop sharing' : 'Share screen'}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import RoomHeaderPill from './conference/RoomHeaderPill';
 import ReactionsRail from './conference/ReactionsRail';
 import { PHONE_STATUS_SLOT_ID } from './conference/phoneStatusSlot';
 import { leaveMeeting } from './conference/leaveMeeting';
+import { PresentingControls } from './conference/ShareScreen';
 
 /**
  * MobileVideoConference
@@ -21,9 +22,11 @@ import { leaveMeeting } from './conference/leaveMeeting';
  */
 export default function MobileVideoConference({
   hideSelf = false,
+  onToggleHideSelf,
   ownerUserId = null,
 }: {
   hideSelf?: boolean;
+  onToggleHideSelf?: () => void;
   /** The meeting's owner (a Clerk user id), for the pinned row's Owner. */
   ownerUserId?: string | null;
 }) {
@@ -40,7 +43,7 @@ export default function MobileVideoConference({
   }, []);
 
   if (!mounted || !isMobile) {
-    return <NeoVideoConference hideSelf={hideSelf} ownerUserId={ownerUserId} />;
+    return <NeoVideoConference hideSelf={hideSelf} onToggleHideSelf={onToggleHideSelf} ownerUserId={ownerUserId} />;
   }
 
   return <MobileLayout ownerUserId={ownerUserId} />;
@@ -72,6 +75,8 @@ function MobileLayout({ ownerUserId }: { ownerUserId: string | null }) {
         className="flex flex-wrap items-center justify-center gap-2 px-3 empty:hidden"
         style={{ paddingBottom: 6 }}
       />
+      {/* Only while this person is sharing (a narrow window on a computer). */}
+      <PresentingControls />
       <div className="flex-1 relative overflow-hidden">
         <MobileParticipantGrid slug={slug} ownerUserId={ownerUserId} />
         <ReactionsRail />

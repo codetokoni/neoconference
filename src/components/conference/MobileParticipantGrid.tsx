@@ -13,6 +13,8 @@ import { MobileParticipantTile } from './MobileParticipantTile';
 import { useHiddenVideos } from '@/components/HiddenVideosProvider';
 import { keepOrder, useKeptPlace } from './keptPlace';
 import { pinRoleOf, rolePins, showPinnedRow } from './rolePins';
+import { orderShares } from './presenterView';
+import PresenterStage, { LayoutMenu, usePresenterPrefs } from './PresenterStage';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -107,9 +109,33 @@ export default function MobileParticipantGrid({ slug, ownerUserId = null }: Mobi
     [{ source: Track.Source.ScreenShare, withPlaceholder: false }],
     { onlySubscribed: true },
   );
-  const activeShare = screenShareTracks.find(
-    (t) => t.publication && (t.publication as TrackPublication).isSubscribed,
-  ) || screenShareTracks[0];
+  // Never from someone hidden. The one being watched stays until it ends;
+  // among several, the same first one as on a computer (presenterView.ts),
+  // or the one this viewer picks.
+  const shares = screenShareTracks.filter((t) => t.publication && !isHidden(t.participant.identity));
+  const sidOf = (t: (typeof shares)[number]) => (t.publication as TrackPublication).trackSid;
+  const ordered = orderShares(
+    shares.map((t) => ({
+      sid: sidOf(t),
+      identity: t.participant.identity,
+      metadata: t.participant.metadata,
+      joinedAt: t.participant.joinedAt?.getTime() ?? 0,
+    })),
+    ownerUserId,
+  );
+  const watched = useRef<{ sid: string; identity: string } | null>(null);
+  const [, repaint] = useState(0);
+  const nextShare =
+    ordered.find((s) => s.sid === watched.current?.sid) ?? ordered.find((s) => s.identity === watched.current?.identity) ?? ordered[0] ?? null;
+  watched.current = nextShare;
+  const activeShare = nextShare ? shares.find((t) => sidOf(t) === nextShare.sid) : undefined;
+
+  // The presenter's own camera goes with their screen, not in the grid as
+  // well; off or not wanted (Content only), they are in the grid as always.
+  const [prefs, changePrefs] = usePresenterPrefs();
+  const presenter = activeShare ? everyone.find((p) => p.identity === activeShare.participant.identity) : undefined;
+  const presenterCamPub = presenter?.getTrackPublication?.(Track.Source.Camera);
+  const presenterOnStage = !!presenterCamPub && !presenterCamPub.isMuted && prefs.layout !== 'content' ? presenter : undefined;
 
   // The Owner, Hosts and Moderators, in a row above everything else that
   // scrolls sideways when it is wider than the phone (rolePins.ts). A
@@ -123,7 +149,7 @@ export default function MobileParticipantGrid({ slug, ownerUserId = null }: Mobi
     rest: others.map((p) => ({ identity: p.identity, isLocal: p.isLocal })),
     sharing: !!activeShare,
   });
-  const participants = rowShown ? others : everyone;
+  const participants = (rowShown ? others : everyone).filter((p) => p !== presenterOnStage);
   const { cols, aspect } = densityFor(participants.length);
   const kept = useKeptPlace(
     cols + '|' + (rowShown ? pins.map((p) => p.person.identity).join(',') : '') + '|' + participants.map((p) => p.identity).join(','),
@@ -237,30 +263,67 @@ export default function MobileParticipantGrid({ slug, ownerUserId = null }: Mobi
         </div>
       )}
       {activeShare && (
-        <div className="px-3 pt-3 pb-2">
-          <div
-            className="relative w-full overflow-hidden rounded-xl border border-white/10 bg-black"
-            style={{ aspectRatio: '16 / 9' }}
-          >
-            {activeShare.publication?.track ? (
-              <VideoTrack
-                trackRef={activeShare}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  background: '#000',
-                }}
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-white/50 text-xs">
-                Loading screen share…
+        <div className="neo-phone-share px-3 pt-3 pb-2">
+          <PresenterStage
+            compact
+            presenter={activeShare.participant.identity}
+            presenterName={activeShare.participant.name || activeShare.participant.identity}
+            prefs={prefs}
+            onPrefs={changePrefs}
+            share={
+              activeShare.publication?.track ? (
+                <VideoTrack trackRef={activeShare} />
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center text-white/50 text-xs">
+                  Loading screen share…
+                </div>
+              )
+            }
+            caption={
+              // Under the share, not on it: on the share it covered the slide's heading.
+              <div className="neo-stage-caption">
+                Sharing · {activeShare.participant.name || activeShare.participant.identity}
               </div>
-            )}
-          </div>
-          {/* Under the share, not on it: on the share it covered the slide's heading. */}
-          <div className="mt-1.5 truncate px-1 text-[10px] uppercase tracking-wider text-cyan-200/90">
-            Sharing · {activeShare.participant.name || activeShare.participant.identity}
+            }
+            camera={
+              presenterOnStage ? (
+                <div ref={refCallback(presenterOnStage.identity)} className="h-full">
+                  <MobileParticipantTile
+                    key={presenterOnStage.identity}
+                    participant={presenterOnStage}
+                    localIsHost={localIsHost}
+                    localIsHostRank={isHostRank(localParticipant)}
+                    localIsOwner={isOwner}
+                    participantIsHost={isHostRole(presenterOnStage)}
+                    roleBadge={pinRoleOf(presenterOnStage, ownerUserId)}
+                    slug={slug}
+                    isVisible={visibilityMap.get(presenterOnStage.identity) ?? true}
+                    aspect="video"
+                  />
+                </div>
+              ) : null
+            }
+          />
+          <div className="neo-phone-share-bar">
+            {ordered.length > 1 &&
+              ordered.map((s) => {
+                const t = shares.find((x) => sidOf(x) === s.sid)!;
+                return (
+                  <button
+                    key={s.sid}
+                    type="button"
+                    className="neo-bar-btn"
+                    aria-pressed={s.sid === nextShare?.sid}
+                    onClick={() => {
+                      watched.current = s;
+                      repaint((n) => n + 1);
+                    }}
+                  >
+                    {t.participant.name || t.participant.identity}
+                  </button>
+                );
+              })}
+            <LayoutMenu prefs={prefs} onPrefs={changePrefs} />
           </div>
         </div>
       )}

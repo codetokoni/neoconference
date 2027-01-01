@@ -25,6 +25,9 @@
 //                 ones left out cannot be heard however long they talk.
 //   cameras       only those whose tile is on screen (or about to be), at most
 //                 MAX_VIDEO. Scrolled away, the stream is let go, not paused.
+//                 The camera of whoever's shared screen is being watched comes
+//                 first, within the same MAX_VIDEO, and does not wait for a
+//                 tile: Presenter View makes the tile once the camera is there.
 //   screen shares always.
 //
 // And someone joining a meeting of BIG_MEETING_AT or more comes in muted
@@ -65,6 +68,8 @@ export interface ReceiveState {
   visible: ReadonlySet<string>;
   /** Identities always heard first: the meeting's Hosts and Moderators. */
   priority: ReadonlySet<string>;
+  /** Whoever's shared screen is on this screen with their face beside it (Presenter View). */
+  presenters?: ReadonlySet<string>;
 }
 
 /** Which publications to receive: key → true (subscribe) or false (let go). */
@@ -72,18 +77,19 @@ export function receivePlan(pubs: readonly PubInfo[], st: ReceiveState, caps = {
   const out = new Map<string, boolean>();
   const mics: PubInfo[] = [];
   const cams: PubInfo[] = [];
+  const presenting = (p: PubInfo) => st.presenters?.has(p.identity) === true;
   for (const p of pubs) {
     if (p.source === "screen_share" || p.source === "screen_share_audio") out.set(p.key, true);
     else if (p.kind === "audio") {
       if (p.muted) out.set(p.key, false);
       else mics.push(p);
-    } else if (st.visible.has(p.identity)) cams.push(p);
+    } else if (st.visible.has(p.identity) || presenting(p)) cams.push(p);
     else out.set(p.key, false);
   }
   const recent = (p: PubInfo) => Math.max(st.spokeAt.get(p.identity) ?? 0, st.liveAt.get(p.key) ?? 0);
   mics.sort((a, b) => Number(st.priority.has(b.identity)) - Number(st.priority.has(a.identity)) || recent(b) - recent(a));
   mics.forEach((p, i) => out.set(p.key, i < caps.audio));
-  cams.sort((a, b) => Number(st.priority.has(b.identity)) - Number(st.priority.has(a.identity)) || recent(b) - recent(a));
+  cams.sort((a, b) => Number(presenting(b)) - Number(presenting(a)) || Number(st.priority.has(b.identity)) - Number(st.priority.has(a.identity)) || recent(b) - recent(a));
   cams.forEach((p, i) => out.set(p.key, i < caps.video));
   return out;
 }

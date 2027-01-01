@@ -123,6 +123,24 @@ test("scrolling: the cameras that come on screen are received, those scrolled aw
   expect(after).not.toContain(before[0]);
 });
 
+test("a presenter whose tile is not on the page is received while Presenter View asks for them, and let go after", async ({ page }) => {
+  await open(page);
+  await expect.poll(async () => (await subs(page)).cams.length).toBeGreaterThan(0);
+  const last = "p" + (PEOPLE - 1);
+  expect((await subs(page)).cams).not.toContain(last);
+  // The stage names whose camera it wants before there is a tile for it.
+  await page.evaluate((id) => {
+    const stage = document.createElement("div");
+    stage.id = "stage";
+    stage.setAttribute("data-neo-presenter", id);
+    document.body.appendChild(stage);
+  }, last);
+  await expect.poll(async () => (await subs(page)).cams).toContain(last);
+  // "Content only": not wanted any more.
+  await page.evaluate(() => document.getElementById("stage")!.setAttribute("data-neo-presenter", ""));
+  await expect.poll(async () => (await subs(page)).cams).not.toContain(last);
+});
+
 test(`someone who unmutes is heard at once, even past the ${MAX_AUDIO}`, async ({ page }) => {
   await open(page);
   await expect.poll(async () => (await subs(page)).mics.length).toBe(MAX_AUDIO);

@@ -1,0 +1,500 @@
+/* Presenter View (PresenterStage.tsx, ShareScreen.tsx): a shared screen, whole,
+   with its presenter's own camera. One set of elements for every layout; only
+   where they sit changes here, so the videos are never rebuilt. */
+
+.neo-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.neo-stage-share {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000;
+}
+.neo-stage-share > .lk-participant-tile {
+  width: 100%;
+  height: 100%;
+}
+/* The whole shared picture, never cropped, stretched or mirrored (the phone
+   rule below 640px crops every tile's video, this one's too without it). */
+.neo-stage-share video,
+.neo-stage-share .lk-participant-tile video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  transform: none !important;
+  background: #000;
+}
+.neo-stage-side {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.neo-stage-camera {
+  position: relative;
+  flex: none;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #111827;
+}
+.neo-stage-camera > .lk-participant-tile {
+  width: 100%;
+  height: 100%;
+}
+.neo-stage-others {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.neo-stage-others > .lk-carousel {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Side by side: the share has --neo-split of the width. */
+.neo-stage[data-layout='side']:not([data-compact]) {
+  grid-template-columns: minmax(0, var(--neo-split, 78%)) 6px minmax(0, 1fr);
+  gap: 5px;
+}
+/* No face to show: the share grows; a narrow column keeps everyone else. */
+.neo-stage[data-layout='side'][data-camera='off']:not([data-compact]) {
+  grid-template-columns: minmax(0, 1fr) 6px minmax(120px, 13%);
+}
+/* Alone with the presenter: their camera is centred beside the screen. */
+.neo-stage[data-layout='side'][data-others='no'] .neo-stage-side {
+  justify-content: center;
+}
+.neo-stage-split {
+  align-self: center;
+  height: 64px;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  cursor: col-resize;
+  touch-action: none;
+}
+.neo-stage-split:hover,
+.neo-stage-split:focus-visible {
+  background: var(--lk-accent-bg, #22d3ee);
+  outline: none;
+}
+.neo-stage[data-camera='off'] .neo-stage-split {
+  visibility: hidden;
+}
+
+/* The camera floats over the share. */
+.neo-stage[data-layout='floating'] .neo-stage-side,
+.neo-stage[data-layout='focus'] .neo-stage-side {
+  display: contents;
+}
+.neo-stage-camera[data-floating='true'] {
+  position: absolute;
+  z-index: 3;
+  aspect-ratio: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  outline: 1px solid rgba(255, 255, 255, 0.25);
+  transition: left 0.18s ease, top 0.18s ease;
+}
+.neo-stage-camera[data-floating='true'][data-moving='true'] {
+  cursor: grabbing;
+  transition: none;
+}
+.neo-stage-camera[data-floating='true']:focus-visible {
+  outline: 3px solid var(--lk-accent-bg, #22d3ee);
+}
+.neo-stage-camera[data-shape='rectangle'],
+.neo-stage-camera[data-shape='rectangle'] > * {
+  border-radius: 0;
+}
+.neo-stage-camera[data-shape='rounded'] {
+  border-radius: 16px;
+}
+.neo-stage-camera[data-shape='circle'] {
+  border-radius: 50%;
+}
+.neo-stage-camera[data-floating='true'] video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+}
+/* A circle has no corners to write in; the bar above names the presenter. */
+.neo-stage-camera[data-shape='circle'] .lk-participant-metadata,
+.neo-stage-camera[data-shape='circle'] .lk-focus-toggle-button {
+  display: none;
+}
+.neo-stage-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 55%, rgba(255, 255, 255, 0.75) 55% 62%, transparent 62% 74%, rgba(255, 255, 255, 0.75) 74% 81%, transparent 81%);
+}
+.neo-stage-camera[data-shape='circle'] .neo-stage-resize {
+  right: 12%;
+  bottom: 12%;
+}
+
+/* The presenter large, the screen small; press the screen to swap. */
+.neo-stage[data-layout='focus'] {
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 26%);
+}
+.neo-stage[data-layout='focus'] .neo-stage-camera {
+  grid-column: 1;
+  grid-row: 1;
+  aspect-ratio: auto;
+}
+.neo-stage[data-layout='focus'] .neo-stage-camera video {
+  object-fit: contain !important;
+}
+.neo-stage[data-layout='focus'] .neo-stage-share {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  aspect-ratio: 16 / 9;
+}
+.neo-stage-swap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.neo-stage-swap:focus-visible {
+  outline: 3px solid var(--lk-accent-bg, #22d3ee);
+  outline-offset: -3px;
+}
+
+/* ---- A phone: the share, its caption, the camera in a strip below. ---- */
+.neo-stage[data-compact] {
+  margin: 0;
+  gap: 6px;
+  grid-template-rows: auto;
+}
+.neo-stage[data-compact] .neo-stage-share {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+.neo-stage-caption {
+  overflow: hidden;
+  padding: 0 4px;
+  color: rgba(165, 243, 252, 0.9);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.neo-stage[data-compact][data-layout='side'] .neo-stage-camera {
+  width: 148px;
+}
+.neo-stage[data-compact][data-layout='side'][data-camera='off'] .neo-stage-side,
+.neo-stage[data-compact][data-layout='content'] .neo-stage-side {
+  display: none;
+}
+.neo-stage[data-compact][data-layout='focus'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.neo-stage[data-compact][data-layout='focus'] .neo-stage-camera {
+  grid-row: 1;
+  aspect-ratio: 16 / 9;
+}
+.neo-stage[data-compact][data-layout='focus'] .neo-stage-share {
+  grid-column: 1;
+  grid-row: 2;
+  width: 45%;
+}
+.neo-phone-share-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+/* Held sideways: beside the share, as on a computer. */
+@media (max-width: 640px) and (orientation: landscape) {
+  .neo-stage[data-compact][data-layout='side'][data-camera='on'] {
+    grid-template-columns: minmax(0, 1fr) 27%;
+    align-items: center;
+  }
+  .neo-stage[data-compact][data-layout='side'] .neo-stage-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .neo-stage[data-compact][data-layout='side'] .neo-stage-camera {
+    width: 100%;
+  }
+}
+
+/* ---- The bars above the stage ---- */
+.neo-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.neo-bar-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.neo-bar-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.neo-bar-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.neo-bar-btn[aria-pressed='true']:not(.neo-bar-icon) {
+  border-color: var(--lk-accent-bg, #22d3ee);
+  color: #fff;
+}
+.neo-bar-icon {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+.neo-bar-stop {
+  border-color: transparent;
+  background: #dc2626;
+  color: #fff;
+  font-weight: 600;
+}
+.neo-bar-stop:hover:not(:disabled) {
+  background: #b91c1c;
+}
+.neo-share-bar {
+  flex: none;
+}
+.neo-presenting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.neo-presenting-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 4px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.neo-presenting-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+}
+.neo-share-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.neo-layout-menu {
+  position: relative;
+}
+.neo-layout-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, 86vw);
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: #0f172a;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+.neo-layout-pop [role^='menuitem'] {
+  border: 0;
+  background: transparent;
+  color: #f1f5f9;
+  cursor: pointer;
+}
+.neo-layout-pop > [role='menuitemradio'] {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 6px;
+  padding: 9px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.neo-layout-pop [role^='menuitem']:hover,
+.neo-layout-pop [role^='menuitem']:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.1);
+}
+.neo-layout-pop strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.neo-layout-pop small {
+  color: rgba(226, 232, 240, 0.75);
+  font-size: 12px;
+}
+.neo-layout-float {
+  display: grid;
+  gap: 6px;
+  padding: 8px 6px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.neo-layout-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.neo-layout-chips [role^='menuitem'] {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.neo-layout-chips [aria-checked='true'] {
+  border-color: var(--lk-accent-bg, #22d3ee);
+}
+
+/* The bar goes with the stage into fullscreen; the room's own bars do not. */
+.neo-focus-wrapper:fullscreen {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  padding: 0 0 8px;
+  background: #000;
+}
+
+/* A phone held sideways has the computer's layout and little height. */
+@media (max-height: 500px) {
+  .neo-focus-bar {
+    padding-top: 2px;
+    gap: 6px;
+  }
+  .neo-bar-btn,
+  .neo-focus-bar-back {
+    min-height: 28px;
+    padding-block: 0;
+  }
+  .neo-presenting-status {
+    display: none;
+  }
+}
+
+/* ---- "Your camera is off", and why a share did not start ---- */
+.neo-share-ask-back {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.6);
+}
+.neo-share-ask {
+  display: grid;
+  gap: 10px;
+  width: min(380px, 100%);
+  padding: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: #0f172a;
+  color: #f1f5f9;
+}
+.neo-share-ask h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.neo-share-ask p {
+  margin: 0 0 6px;
+  color: rgba(226, 232, 240, 0.85);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.neo-share-ask button {
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.neo-share-ask button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.neo-share-ask-main {
+  border: 0;
+  background: var(--lk-accent-bg, #22d3ee);
+  color: var(--lk-accent-fg, #04111c);
+}
+.neo-share-ask-other {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #f1f5f9;
+}
+.neo-share-ask-cancel {
+  border: 0;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.8);
+}
+.neo-share-notice {
+  position: fixed;
+  z-index: 2147483000;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  transform: translateX(-50%);
+  max-width: min(92vw, 420px);
+  padding: 10px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f1f5f9;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.neo-share-notice[data-on='false'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neo-stage-camera[data-floating='true'] {
+    transition: none;
+  }
+}

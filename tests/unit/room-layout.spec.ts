@@ -70,14 +70,16 @@ function moduleScript(file: string, name: string): string {
       // The meeting layout's control bar, where a test has not loaded it: none.
       if (name === "./NeoControlBar") return (window.__mods && window.__mods.NeoControlBar) || { __esModule: true, default: function () { return null; } };
       if (name === "./roomLayout") return window.__mods.roomLayout;
+      if (["./presenterView", "./screenShare", "./ShareScreen", "./PresenterStage"].includes(name)) return window.__mods[name.slice(2)];
       if (name === "./micLockClient" || name === "@/components/conference/micLockClient") return window.__mods.micLockClient;
       if (name === "./MuteEveryone") return window.__mods.MuteEveryone;
+      if (name === "@/components/effects/VideoEffectsHost") return { __esModule: true, VideoEffectsButton: function () { return null; } };
       // The room page's /room/<room>?event=<slug>; none here, so the room's name.
       if (name === "next/navigation") return { useParams: function () { return null; }, useSearchParams: function () { return null; } };
       if (name === "livekit-client") return {
-        RoomEvent: { DataReceived: "dataReceived", ParticipantConnected: "participantConnected", ParticipantDisconnected: "participantDisconnected", ParticipantPermissionsChanged: "participantPermissionsChanged", Connected: "connected", Reconnected: "reconnected" },
+        RoomEvent: { DataReceived: "dataReceived", ParticipantConnected: "participantConnected", ParticipantDisconnected: "participantDisconnected", ParticipantPermissionsChanged: "participantPermissionsChanged", Connected: "connected", Reconnected: "reconnected", LocalTrackPublished: "localTrackPublished", LocalTrackUnpublished: "localTrackUnpublished" },
         ParticipantEvent: new Proxy({}, { get: function (_t, k) { return String(k); } }),
-        Track: { Source: { Camera: "camera", Microphone: "microphone", ScreenShare: "screen_share" } },
+        Track: { Source: { Camera: "camera", Microphone: "microphone", ScreenShare: "screen_share", ScreenShareAudio: "screen_share_audio" }, Kind: { Audio: "audio", Video: "video" } },
       };
       if (name === "framer-motion") return {
         motion: new Proxy({}, { get: function (_t, tag) {
@@ -176,6 +178,10 @@ async function load(page: Page): Promise<string[]> {
   await page.addScriptTag({ content: moduleScript("src/components/HostTileMenu.tsx", "HostTileMenu") });
   await page.addScriptTag({ content: moduleScript("src/components/conference/rolePins.ts", "rolePins") });
   await page.addScriptTag({ content: moduleScript("src/components/conference/MobileParticipantTile.tsx", "MobileParticipantTile") });
+  await page.addScriptTag({ content: moduleScript("src/components/conference/presenterView.ts", "presenterView") });
+  await page.addScriptTag({ content: moduleScript("src/components/conference/screenShare.ts", "screenShare") });
+  await page.addScriptTag({ content: moduleScript("src/components/conference/ShareScreen.tsx", "ShareScreen") });
+  await page.addScriptTag({ content: moduleScript("src/components/conference/PresenterStage.tsx", "PresenterStage") });
   await page.addScriptTag({ content: moduleScript("src/components/HostMenuOverlay.tsx", "HostMenuOverlay") });
   await page.addScriptTag({ content: moduleScript("src/components/HiddenVideoOverlay.tsx", "HiddenVideoOverlay") });
   await page.addScriptTag({ content: moduleScript("src/components/TileRoleBadges.tsx", "TileRoleBadges") });
@@ -834,7 +840,10 @@ async function renderPhoneGrid(page: Page) {
       metadata: p.metadata ?? "",
       on() { return this; },
       off() { return this; },
-      getTrackPublication() { return undefined; },
+      getTrackPublication(source: string) {
+        const cam = (p as Person & { cam?: "on" | "muted" }).cam;
+        return cam && source === "camera" ? { isMuted: cam === "muted" } : undefined;
+      },
     });
     const host = document.getElementById("app")!;
     host.style.cssText = "position:relative;height:700px";
@@ -987,14 +996,27 @@ type Track = {
   source: "camera" | "screen_share";
   publication?: { trackSid: string; source: string; isSubscribed: boolean };
 };
-type DesktopOpts = { shares?: string[]; focus?: string; ownerUserId?: string | null; hideSelf?: boolean; cameraOff?: string[] };
+type DesktopOpts = {
+  shares?: string[];
+  focus?: string;
+  ownerUserId?: string | null;
+  hideSelf?: boolean;
+  cameraOff?: string[];
+  /** What is enlarged follows what the layout asks for, as LiveKit's pin does. */
+  live?: boolean;
+  /** New publications for these people's tracks, as after a reconnect. */
+  take?: Record<string, number>;
+  hidden?: string[];
+};
 
 /** NeoVideoConference with LiveKit's layout components stood in for: each tile says whose it is and where it is. */
 async function renderDesktop(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addStyleTag({ path: path.join(root, "src/app/room/[name]/initials-overlay.css") });
+  await page.addStyleTag({ path: path.join(root, "src/app/room/[name]/presenter-view.css") });
   await page.addStyleTag({
-    content: `.lk-video-conference,.lk-video-conference-inner{height:700px;display:flex;flex-direction:column}.lk-participant-tile{background:#222;color:#fff}`,
+    content: `.lk-video-conference,.lk-video-conference-inner{height:700px;display:flex;flex-direction:column}
+      .lk-focus-layout-wrapper{position:relative;display:flex;justify-content:center;width:100%;height:calc(100% - 69px)}.lk-participant-tile{background:#222;color:#fff}`,
   });
   await page.evaluate(() => {
     const w = window as unknown as Win & Record<string, unknown>;
@@ -1021,7 +1043,17 @@ async function renderDesktop(page: Page) {
       h("div", { className: cls }, p.tracks.map((t, i) => h(Ctx.Provider, { key: i, value: t }, p.children as never)));
     Object.assign(lk, {
       useTracks: () => w.__tracks,
-      useCreateLayoutContext: () => ({ pin: { dispatch: (m: unknown) => (w.__pinMsgs as unknown[]).push(m) }, widget: {} }),
+      useCreateLayoutContext: () => ({
+        pin: {
+          dispatch: (m: { msg: string; trackReference?: unknown }) => {
+            (w.__pinMsgs as unknown[]).push(m);
+            if (!w.__live) return;
+            w.__focus = m.msg === "set_pin" ? [m.trackReference] : [];
+            queueMicrotask(() => (w.__again as () => void)());
+          },
+        },
+        widget: {},
+      }),
       usePinnedTracks: () => w.__focus,
       useTrackRefContext: () => R.useContext(Ctx),
       isTrackReference: (t: Track) => !!t.publication,
@@ -1050,21 +1082,32 @@ async function renderDesktop(page: Page) {
       const parts = people.map((p) => ({ ...p, isLocal: p.identity === "me#1" }));
       w.__participants = parts as never;
       const tracks: Track[] = [];
+      const take = (id: string) => (opts.take?.[id] ? `#${opts.take[id]}` : "");
+      const hiddenIds = opts.hidden ?? [];
+      (w as unknown as { __hidden: { useHiddenVideos: () => unknown } }).__hidden.useHiddenVideos = () => ({
+        isHidden: (id: string) => hiddenIds.includes(id),
+        isHiddenLocally: (id: string) => hiddenIds.includes(id),
+        isHiddenGlobally: () => false,
+        hiddenSet: new Set(hiddenIds),
+        toggleLocal: () => {},
+        toggleGlobal: () => Promise.resolve(),
+      });
       for (const p of parts) {
         const off = (opts.cameraOff ?? []).includes(p.identity);
         tracks.push({
           participant: p,
           source: "camera",
-          ...(off ? {} : { publication: { trackSid: "cam_" + p.identity, source: "camera", isSubscribed: true } }),
+          ...(off ? {} : { publication: { trackSid: "cam_" + p.identity + take(p.identity), source: "camera", isSubscribed: true } }),
         });
       }
       for (const id of opts.shares ?? []) {
         const p = parts.find((x) => x.identity === id)!;
-        tracks.push({ participant: p, source: "screen_share", publication: { trackSid: "scr_" + id, source: "screen_share", isSubscribed: true } });
+        tracks.push({ participant: p, source: "screen_share", publication: { trackSid: "scr_" + id + take(id), source: "screen_share", isSubscribed: true } });
       }
       w.__tracks = tracks;
-      w.__focus = opts.focus ? [tracks.find((t) => `${t.participant.identity}:${t.source}` === opts.focus)] : [];
-      root.render(
+      w.__live = opts.live === true;
+      if (!w.__live) w.__focus = opts.focus ? [tracks.find((t) => `${t.participant.identity}:${t.source}` === opts.focus)] : [];
+      w.__again = () => root.render(
         w.React.createElement(
           w.React.Fragment,
           null,
@@ -1072,6 +1115,7 @@ async function renderDesktop(page: Page) {
           w.React.createElement(Badges, { ownerUserId: opts.ownerUserId ?? null }),
         ),
       );
+      (w.__again as () => void)();
     };
   });
 }
@@ -1093,6 +1137,21 @@ const desktopLayout = (page: Page) =>
       grid: ids(".lk-grid-layout > .lk-participant-tile"),
       carousel: ids(".lk-carousel > .lk-participant-tile"),
       focus: ids("[data-focus]"),
+    };
+  });
+
+/** Presenter View's stage: whose screen, whose face, and in which layout. */
+const stageOf = (page: Page) =>
+  page.evaluate(() => {
+    const st = document.querySelector("[data-neo-stage]");
+    if (!st) return null;
+    const id = (el: Element | null) => (el ? `${el.getAttribute("data-neo-identity")}:${el.getAttribute("data-neo-source")}` : null);
+    return {
+      screen: id(st.querySelector(".neo-stage-share [data-neo-identity]")),
+      face: id(st.querySelector("[data-neo-stage-camera] [data-neo-identity]")),
+      faces: st.querySelectorAll("[data-neo-stage-camera]").length,
+      layout: st.getAttribute("data-layout"),
+      wants: st.getAttribute("data-neo-presenter"),
     };
   });
 
@@ -1177,13 +1236,15 @@ test("on a computer, a shared screen takes the row's place; Back to gallery and 
   const before = await page.locator("[data-neo-pinned-row]").boundingBox();
   expect(before).not.toBeNull();
   // The owner shares: LiveKit's rule enlarges the share, and the row steps
-  // aside so the share has the room; the Owner and Moderator are in the
-  // side column with everyone else.
+  // aside so the share has the room; the Moderator is in the side column
+  // with everyone else, and the Owner's camera beside their screen
+  // (Presenter View), not in that column as well.
   await desktop(page, [me, ben, owner, mod1, ada], { shares: [owner.identity], focus: "user_o#1:screen_share" });
   let layout = await desktopLayout(page);
   expect(layout.row).toBeNull();
   expect(layout.focus).toEqual(["user_o#1:screen_share"]);
-  expect(layout.carousel).toEqual(["me#1:camera", "user_b#1:camera", "user_o#1:camera", "user_m1#1:camera", "user_a#1:camera"]);
+  expect(layout.carousel).toEqual(["me#1:camera", "user_b#1:camera", "user_m1#1:camera", "user_a#1:camera"]);
+  expect(await stageOf(page)).toMatchObject({ face: "user_o#1:camera", wants: "user_o#1", layout: "side" });
   // The share starts where the row did.
   const focusBox = await page.locator(".neo-focus-wrapper").boundingBox();
   expect(focusBox!.y).toBeLessThanOrEqual(before!.y + 0.5);
@@ -1205,6 +1266,211 @@ test("on a computer, a shared screen takes the row's place; Back to gallery and 
   await expect
     .poll(() => page.evaluate(() => document.querySelectorAll('[data-neo-identity="user_m1#1"] [data-tile-role-badge]').length))
     .toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View: the presenter's own face stays beside their screen when someone of the same name speaks", async ({ page }) => {
+  const errors = await load(page);
+  await renderDesktop(page);
+  // Two Graces, neither of them staff; the first one shares.
+  const people = [me, ada, grace1, grace2];
+  await desktop(page, people, { shares: [grace1.identity], live: true });
+  await expect.poll(() => stageOf(page)).toEqual({ screen: "user_g#1:screen_share", face: "user_g#1:camera", faces: 1, layout: "side", wants: "user_g#1" });
+  // Once on the page, and not in the side column too; everyone else is.
+  expect(await page.locator('[data-neo-identity="user_g#1"][data-neo-source="camera"]').count()).toBe(1);
+  expect((await desktopLayout(page)).carousel).toEqual(["me#1:camera", "user_a#1:camera", "user_g#2:camera"]);
+  // The other Grace speaks: LiveKit puts her first in the list.
+  await desktop(page, [grace2, me, ada, grace1], { shares: [grace1.identity], live: true });
+  expect((await stageOf(page))!.face).toBe("user_g#1:camera");
+  // A reconnect publishes both of hers again: still hers, both.
+  await desktop(page, [grace2, me, ada, grace1], { shares: [grace1.identity], live: true, take: { [grace1.identity]: 2 } });
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "user_g#1:screen_share", face: "user_g#1:camera" });
+  expect(await page.evaluate(() => ((window as unknown as { __focus: Track[] }).__focus[0].publication!.trackSid))).toBe("scr_user_g#1#2");
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View: camera off or hidden, the screen takes its room; back on, the face returns", async ({ page }) => {
+  const errors = await load(page);
+  await renderDesktop(page);
+  const people = [me, ben, ada];
+  const shareWidth = async () => (await page.locator(".neo-stage-share").boundingBox())!.width;
+  await desktop(page, people, { shares: [ada.identity], live: true });
+  await expect.poll(async () => (await stageOf(page))?.face).toBe("user_a#1:camera");
+  const withFace = await shareWidth();
+  const stage = (await page.locator("[data-neo-stage]").boundingBox())!.width;
+  // About 75-80% of the stage beside the face.
+  expect(withFace / stage).toBeGreaterThan(0.75);
+  expect(withFace / stage).toBeLessThan(0.8);
+  for (const opts of [{ cameraOff: [ada.identity] }]) {
+    await desktop(page, people, { shares: [ada.identity], live: true, ...opts });
+    await expect.poll(async () => (await stageOf(page))?.face).toBeNull();
+    expect(await shareWidth()).toBeGreaterThan(withFace + 50);
+    // She is in the side column with her initials, like anyone with no camera.
+    expect((await desktopLayout(page)).carousel).toContain("user_a#1:camera");
+  }
+  await desktop(page, people, { shares: [ada.identity], live: true });
+  await expect.poll(async () => (await stageOf(page))?.face).toBe("user_a#1:camera");
+  expect(await shareWidth()).toBeCloseTo(withFace, 0);
+  // Hidden on this screen: neither her face nor her shared screen.
+  await desktop(page, people, { shares: [ada.identity], live: true, hidden: [ada.identity] });
+  await expect.poll(() => stageOf(page)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View: each layout, on this screen only, and the way back from the gallery", async ({ page }) => {
+  const errors = await load(page);
+  // The layout is remembered in the browser; about:blank has nowhere to.
+  await renderDesktop(page);
+  await desktop(page, [me, ben, ada], { shares: [ada.identity], live: true });
+  const layout = page.getByRole("button", { name: /^Layout:/ });
+  const pick = async (name: string) => {
+    if ((await layout.getAttribute("aria-expanded")) !== "true") await layout.click();
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+
+  await pick("Content only");
+  await expect.poll(() => stageOf(page)).toMatchObject({ face: null, layout: "content", wants: "" });
+  expect((await box(".neo-stage-share")).width).toBeCloseTo((await box("[data-neo-stage]")).width, 0);
+
+  await pick("Presenter focus");
+  await expect.poll(() => stageOf(page)).toMatchObject({ face: "user_a#1:camera", layout: "focus" });
+  expect((await box("[data-neo-stage-camera]")).width).toBeGreaterThan(2 * (await box(".neo-stage-share")).width);
+  await page.getByRole("button", { name: "Make the shared screen large again" }).click();
+  await expect.poll(async () => (await stageOf(page))?.layout).toBe("side");
+
+  // Floating: over the whole screen, in a corner; dragged to another it
+  // snaps in, and stays inside when the window shrinks.
+  await pick("Floating camera");
+  await page.keyboard.press("Escape");
+  const cam = page.locator("[data-neo-stage-camera]");
+  await expect(cam).toHaveAttribute("data-floating", "true");
+  const st = await box("[data-neo-stage]");
+  expect((await box(".neo-stage-share")).width).toBeCloseTo(st.width, 0);
+  const inside = async () => {
+    const [s, c] = [await box("[data-neo-stage]"), await box("[data-neo-stage-camera]")];
+    return c.x >= s.x && c.y >= s.y && c.x + c.width <= s.x + s.width + 0.5 && c.y + c.height <= s.y + s.height + 0.5;
+  };
+  expect(await inside()).toBe(true);
+  const c0 = await box("[data-neo-stage-camera]");
+  await page.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(st.x + c0.width / 2 + 50, st.y + c0.height / 2 + 40, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => { const c = await box("[data-neo-stage-camera]"); return [Math.round(c.x - st.x), Math.round(c.y - st.y)]; }).toEqual([12, 12]);
+  await cam.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round((await box("[data-neo-stage-camera]")).x - st.x)).toBe(36);
+  await page.keyboard.press("Home");
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect.poll(inside).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Back to gallery, and it stays there as people speak; one press returns.
+  await page.getByRole("button", { name: "Back to gallery" }).click();
+  await expect.poll(() => stageOf(page)).toBeNull();
+  await desktop(page, [ben, me, ada], { shares: [ada.identity], live: true });
+  expect(await stageOf(page)).toBeNull();
+  await page.getByRole("button", { name: "Back to Ada's screen" }).click();
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "user_a#1:screen_share", layout: "floating" });
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View: two shares can be switched, and when one ends the other is shown, then what was there before", async ({ page }) => {
+  const errors = await load(page);
+  await renderDesktop(page);
+  const people = [me, ben, ada, owner];
+  // Ben is enlarged by hand, then Ada shares.
+  await desktop(page, people, { live: true });
+  await page.evaluate(() => {
+    const w = window as unknown as { __focus: unknown[]; __tracks: Track[]; __again: () => void };
+    w.__focus = [w.__tracks.find((t) => t.participant.identity === "user_b#1")];
+    w.__again();
+  });
+  await desktop(page, people, { shares: [ada.identity], live: true });
+  await expect.poll(async () => (await stageOf(page))?.screen).toBe("user_a#1:screen_share");
+  // The owner shares too: Ada's stays until this viewer switches.
+  await desktop(page, people, { shares: [ada.identity, owner.identity], live: true });
+  expect((await stageOf(page))!.screen).toBe("user_a#1:screen_share");
+  await page.getByRole("button", { name: "Olu's screen" }).click();
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "user_o#1:screen_share", face: "user_o#1:camera" });
+  await desktop(page, people, { shares: [ada.identity], live: true });
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "user_a#1:screen_share", face: "user_a#1:camera" });
+  // Ada leaves the meeting altogether: Ben, as before the shares.
+  await desktop(page, [me, ben, owner], { live: true });
+  await expect.poll(async () => (await desktopLayout(page)).focus).toEqual(["user_b#1:camera"]);
+  expect(await stageOf(page)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View: Hide me takes your own shared screen and face off your stage, and nobody else's", async ({ page }) => {
+  const errors = await load(page);
+  await renderDesktop(page);
+  await desktop(page, [me, ben, ada], { shares: [me.identity], live: true });
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "me#1:screen_share", face: "me#1:camera" });
+  await desktop(page, [me, ben, ada], { shares: [me.identity], live: true, hideSelf: true });
+  await expect.poll(() => stageOf(page)).toBeNull();
+  await desktop(page, [me, ben, ada], { shares: [ada.identity], live: true, hideSelf: true });
+  await expect.poll(() => stageOf(page)).toMatchObject({ screen: "user_a#1:screen_share", face: "user_a#1:camera" });
+  expect(errors).toEqual([]);
+});
+
+test("Share screen: asks about a camera that is off, and never turns it on by itself; a phone that cannot share says so", async ({ page }) => {
+  const errors = await load(page);
+  await page.addStyleTag({ path: path.join(root, "src/app/room/[name]/presenter-view.css") });
+  await page.evaluate(() => {
+    const w = window as unknown as Win & Record<string, unknown>;
+    const calls: string[] = (w.__calls = [] as string[]) as string[];
+    const media = () => Object.assign(new EventTarget(), { readyState: "live", stop() {}, getSettings: () => ({}) });
+    const pubs: Record<string, unknown> = {};
+    Object.assign((w.__room as unknown as { localParticipant: Record<string, unknown> }).localParticipant, {
+      isCameraEnabled: false,
+      permissions: { canPublish: true, canPublishSources: [] },
+      getTrackPublication: (s: string) => (pubs[s] ? { track: pubs[s] } : undefined),
+      createScreenTracks: async () => [{ kind: "video", source: "screen_share", mediaStreamTrack: media(), stop() {} }],
+      publishTrack: async (t: { source: string }) => { pubs[t.source] = t; calls.push("+" + t.source); w.__room.emit("localTrackPublished"); },
+      unpublishTrack: async (t: { source: string }) => { delete pubs[t.source]; calls.push("-" + t.source); w.__room.emit("localTrackUnpublished"); },
+      setCameraEnabled: async (on: boolean) => { calls.push("camera " + on); (w.__room as unknown as { localParticipant: Record<string, unknown> }).localParticipant.isCameraEnabled = on; },
+    });
+    const S = w.__mods.ShareScreen as unknown as { default: () => null; ShareScreenButton: () => null };
+    const h = w.React.createElement;
+    w.ReactDOM.createRoot(document.getElementById("app")!).render(h("div", null, h(S.ShareScreenButton), h(S.default)));
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { __calls: string[] }).__calls);
+  const setSupport = (on: boolean) =>
+    page.evaluate((on) => Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: on ? { getDisplayMedia: () => {} } : {} }), on);
+
+  await setSupport(false);
+  await page.getByRole("button", { name: "Share screen" }).click();
+  await expect(page.locator("[data-share-notice]")).toContainText("This browser cannot share its screen.");
+  await setSupport(true);
+
+  await page.getByRole("button", { name: "Share screen" }).click();
+  const ask = page.getByRole("dialog", { name: "Your camera is off" });
+  await expect(ask).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  expect(await calls()).toEqual([]);
+
+  await page.getByRole("button", { name: "Share screen" }).click();
+  await ask.getByRole("button", { name: "Share screen only" }).click();
+  await expect.poll(calls).toEqual(["+screen_share"]);
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect.poll(calls).toEqual(["+screen_share", "-screen_share"]);
+
+  await page.getByRole("button", { name: "Share screen" }).click();
+  await ask.getByRole("button", { name: "Turn on camera and share" }).click();
+  await expect.poll(calls).toEqual(["+screen_share", "-screen_share", "+screen_share", "camera true"]);
+
+  // Locked while sharing: it stops, and the button goes with the permission.
+  await page.evaluate(() => {
+    const w = window as unknown as Win;
+    (w.__room as unknown as { localParticipant: { permissions: { canPublish: boolean } } }).localParticipant.permissions.canPublish = false;
+    w.__room.emit("participantPermissionsChanged");
+  });
+  await expect.poll(async () => (await calls()).at(-1)).toBe("-screen_share");
+  await expect(page.getByRole("button", { name: /Share screen|Stop sharing/ })).toHaveCount(0);
+  await expect(page.locator("[data-share-notice]")).toContainText("Screen sharing is locked.");
   expect(errors).toEqual([]);
 });
 
@@ -1316,6 +1582,40 @@ test("on a phone, a screen share is the main view with no row above it; the Owne
   });
   expect(layout.shareAboveGrid).toBe(true);
   expect(layout.inGrid).toEqual(expect.arrayContaining(["user_o#1", "user_m1#1", "user_b#1"]));
+  expect(errors).toEqual([]);
+});
+
+test("Presenter View on a phone: the presenter's face is in a strip under the screen, beside it when held sideways, and not in the grid as well", async ({ page }) => {
+  const errors = await load(page);
+  await renderPhoneGrid(page);
+  await page.addStyleTag({ path: path.join(root, "src/app/room/[name]/presenter-view.css") });
+  await page.evaluate(() => {
+    const w = window as unknown as { __lk: Record<string, unknown> };
+    w.__lk.useTracks = () => [
+      { participant: { identity: "user_a#1", name: "Ada" }, source: "screen_share", publication: { trackSid: "scr", isSubscribed: true, track: {} } },
+    ];
+  });
+  const show = (cam: "on" | "muted") => render(page, [me, { ...ada, cam } as Person, ben]);
+  const where = () =>
+    page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)?.getBoundingClientRect() ?? null;
+      const share = r(".neo-stage-share")!;
+      const cam = r("[data-neo-stage-camera]");
+      return {
+        strip: document.querySelector("[data-neo-stage-camera] [data-lk-participant-identity]")?.getAttribute("data-lk-participant-identity") ?? null,
+        below: !!cam && cam.top >= share.bottom,
+        beside: !!cam && cam.left >= share.right && cam.top < share.bottom,
+        grid: Array.from(document.querySelectorAll("[data-place]")).map((t) => t.getAttribute("data-place")),
+      };
+    });
+  await show("on");
+  await expect.poll(where).toEqual({ strip: "user_a#1", below: true, beside: false, grid: ["me#1", "user_b#1"] });
+  await page.setViewportSize({ width: 620, height: 360 });
+  await expect.poll(async () => (await where()).beside).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Camera off: in the grid with everyone, as before.
+  await show("muted");
+  await expect.poll(where).toMatchObject({ strip: null, grid: ["me#1", "user_a#1", "user_b#1"] });
   expect(errors).toEqual([]);
 });
 
@@ -1447,8 +1747,9 @@ test("on a computer, the bar shows locked microphone and camera buttons only whi
   await expect(locked).toHaveAttribute("title", /An Owner, Host, or Moderator can allow you to turn them on/);
   const cam = page.getByRole("button", { name: "Camera locked" });
   await expect(cam).toBeVisible();
-  // LiveKit's own bar is laid out in the same row.
-  await expect(page.locator("[data-lk-stock-bar]")).toHaveCSS("display", "contents");
+  // LiveKit's own bar, in its two parts with Share screen between them, is
+  // laid out in the same row.
+  for (const part of [0, 1]) await expect(page.locator("[data-lk-stock-bar]").nth(part)).toHaveCSS("display", "contents");
   // Allowed to talk while still locked: the microphone only (LiveKit's list holds just it).
   await page.evaluate(() => {
     const w = window as unknown as MicWin;
@@ -1556,7 +1857,7 @@ test("a participant's computer bar has neither Mute all nor Lock", async ({ page
     const Bar = w.__mods.NeoControlBar.default as () => null;
     w.ReactDOM.createRoot(document.getElementById("app")!).render(w.React.createElement(Bar));
   });
-  await expect(page.locator("[data-lk-stock-bar]")).toHaveCount(1);
+  await expect(page.locator("[data-lk-stock-bar]")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /everyone|microphones/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
