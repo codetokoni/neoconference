@@ -8,7 +8,7 @@ It is the Christmas card system ([christmas-cards.md](christmas-cards.md)) with 
 
 ## The artwork
 
-The kit in `assets/new-year-2027` is the approved edition, **`personalized-v2`** (1122 × 1550), chosen by the owner on 1 January 2027. The email, KingsChat message and card page use the kit's own words, held in `src/lib/comms/new-year/words.ts`; the tests compare the two. An earlier brief asked for a "Year of Preservation" card (`preservation-v4`). That artwork was never supplied.
+The kit in `assets/new-year-2027` is the approved edition, **`personalized-v3`** (1122 × 1550), chosen by the owner on 1 January 2027. It is the supplied `personalized-v2` with the blessing repainted in the owner's own words ("God will preserve you as you walk...", Noto Serif SemiBold); the rest of the picture is unchanged. The email, KingsChat message and card page use the kit's own words, held in `src/lib/comms/new-year/words.ts`; the tests compare the two. An earlier brief asked for a "Year of Preservation" card (`preservation-v4`). That artwork was never supplied.
 
 Any other edition can be previewed and tested, but not sent to everyone. To change the card: replace the folder (without `examples`, `out` and `node_modules`), change `APPROVED_REVISION`, `APPROVED_SIZE` and the words in `src/lib/comms/new-year/words.ts`, and run the tests. Cards already sent keep their picture; unsent ones are drawn again.
 

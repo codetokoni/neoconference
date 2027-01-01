@@ -6,8 +6,8 @@ const { createCanvas, loadImage, GlobalFonts } = createRequire(import.meta.url)(
 export const WIDTH=1122, HEIGHT=1550;
 const split=1039, gap=148, cx=WIDTH/2, cy=split+gap/2;
 const hashes = new Map([
-  ['NeoReview', '95a57f3cd723787cfd9a1e93b0b39fc78b6391e8e89563c850dd963a1c1814a5'],
-  ['NeoLinguaMeet', '1baf4ead567d0508ed90e052c74eb636d76647cc5a719c440076b18442c35151']
+  ['NeoReview', 'cf53481c805d9b35d4cb10b9a15fb626f6293a0692861450d8eac7ecf81a9cac'],
+  ['NeoLinguaMeet', '6354f1de0dd6ce9b8860dd4f01181b8a8f598bc4a0a0954f13be19e9f61778ef']
 ]);
 const layouts=new Map();
 const read=part=>readFileSync(new URL('./'+part,import.meta.url));

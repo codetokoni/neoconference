@@ -10,7 +10,7 @@ function config(app) {
     const m=JSON.parse(read('Campaign.json')), html=read('Email_template.html');
     if(m.app!==app || m.campaign!=='new-year-2027' || m.initialState!=='draft' ||
        m.asset!=='master.jpg' || m.outputFile!==app+'_New_Year_2027.jpg' || m.width!==WIDTH || m.height!==HEIGHT ||
-       m.personalization?.required!==true || m.templateRevision!=='personalized-v2' ||
+       m.personalization?.required!==true || m.templateRevision!=='personalized-v3' ||
        m.email.contentId!==app.toLowerCase()+'-new-year-2027' ||
        !html.includes('src="cid:'+m.email.contentId+'"') || !html.includes('{{name}}')) throw Error('Incorrect campaign materials');
     cache.set(app,{m,html});
