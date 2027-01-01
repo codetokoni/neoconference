@@ -12,13 +12,15 @@
 // the person fails. Until there is an outline for the very picture being
 // drawn, only the background goes out (with a blur: everything blurred).
 //
-// Pictures are taken one at a time and only the newest, so a slow computer
-// shows fewer pictures, never late ones.
+// Only the newest picture is taken, so a slow computer shows fewer pictures,
+// never late ones. Where the browser hands pictures over one by one, the next
+// is looked at while the last is still being finished: they go out in order,
+// each with its own outline.
 
 import { FaceTracker } from './faceGeometry';
-import { MAX_FACES, type FinderKind } from './finder';
+import { LANDMARKS, MAX_FACES, personSize, type FinderKind } from './finder';
 import { FinderClient } from './finderClient';
-import { dropPatches, steady } from './outline';
+import { faceAt, People, steady, type FaceAt } from './outline';
 import { effectsSupported, makeCanvas, pictureKey, Renderer, type Picture } from './renderer';
 import { AutoQuality, backgroundActive, effectNeeds, EFFECTS_OFF, lateness, QUALITY, type Background, type EffectNeeds, type EffectsSettings, type PerformanceMode, type QualityLevel } from './settings';
 
@@ -51,6 +53,10 @@ const SAVER_EVERY_MS = 55;
 const WAITING_MS = 3;
 /** An answer missed now and then: the last outline is still good for this long. */
 const OUTLINE_KEEPS_MS = 90;
+/** How often to look for a face when only telling a person from a thing needs one. */
+const WHO_EVERY_MS = 500;
+/** A face seen this lately says who is there now. */
+const FACES_KEEP_MS = 700;
 /** A finder nobody needs any more is let go after this. */
 const IDLE_MS = 30_000;
 
@@ -58,6 +64,24 @@ const IDLE_MS = 30_000;
 interface Run {
   over: boolean;
   end: (() => void)[];
+}
+
+interface Outline {
+  mask: Uint8Array;
+  width: number;
+  height: number;
+  at: number;
+}
+/** One picture being worked on. */
+interface Job {
+  picture: VideoFrame | HTMLVideoElement;
+  width: number;
+  height: number;
+  began: number;
+  level: QualityLevel;
+  outline: Outline | null;
+  /** Everything to be found in it has been. */
+  found: Promise<unknown>;
 }
 
 /** Steady beats even while the tab is in the background, where timers and frames are held back. */
@@ -97,10 +121,17 @@ export class EffectsEngine {
   private neededAt: Record<FinderKind, number> = { person: 0, face: 0 };
   private tracker = new FaceTracker();
   private lookedForFaceAt = -Infinity;
-  private mask: Uint8Array | null = null;
-  private maskAt = -Infinity;
+  /** The last outline found, and the last one drawn with: with two pictures at once they differ. */
+  private lastFound: Outline | null = null;
+  private lastShown: Outline | null = null;
+  private personTurn: Promise<unknown> = Promise.resolve();
+  private people = new People();
+  private faces: FaceAt[] = [];
+  private facesAt = -Infinity;
   private pictureLoads = new Map<string, PartState>();
   private lastDrawAt = 0;
+  /** How many had been drawn when a finder was last seen loading. */
+  private loadingAt = 0;
   private lastBeganAt = 0;
   private card: HTMLCanvasElement | null = null;
 
@@ -167,7 +198,7 @@ export class EffectsEngine {
     const needs = this.needs();
     const now = performance.now();
     for (const k of ['person', 'face'] as const) {
-      if (needs[k]) {
+      if (needs[k] || (k === 'face' && needs.person && this.people.asking)) {
         this.neededAt[k] = now;
         this.finders[k] ??= new FinderClient(k, () => this.tell());
       } else if (this.finders[k] && now - this.neededAt[k] > IDLE_MS) {
@@ -228,15 +259,21 @@ export class EffectsEngine {
     this.halt();
     const run: Run = { over: false, end: [] };
     this.run = run;
-    this.mask = null;
-    this.maskAt = -Infinity;
-    this.tracker.reset();
+    this.forgetPeople();
     this.lookedForFaceAt = -Infinity;
     this.ensureRenderer();
     const d = direct();
     if (d) this.runDirect(run, track, o.output, d);
     else this.runCanvas(run, track, o.output);
     this.warm();
+  }
+
+  private forgetPeople(): void {
+    this.lastFound = this.lastShown = null;
+    this.people.reset();
+    this.faces = [];
+    this.facesAt = -Infinity;
+    this.tracker.reset();
   }
 
   private halt(): void {
@@ -264,9 +301,8 @@ export class EffectsEngine {
     }
     this.dropRenderer();
     this.rendererTries = 0;
-    this.mask = null;
-    this.tracker.reset();
-    this.fps = this.ms = this.missed = this.drawn = 0;
+    this.forgetPeople();
+    this.fps = this.ms = this.missed = this.drawn = this.loadingAt = 0;
     this.say({ person: 'off', face: 'off', picture: 'off' });
   }
 
@@ -281,30 +317,37 @@ export class EffectsEngine {
     if (track.readyState === 'ended') return;
     const reader = new d.Reader({ track, maxBufferSize: 1 }).readable.getReader();
     run.end.push(() => void reader.cancel().catch(() => {}));
+    const send = async (frame: VideoFrame, job: Job | 'as it is' | null, before: Promise<void>): Promise<void> => {
+      await before;
+      try {
+        const drawn = await this.finish(run, job);
+        if (run.over) return;
+        if (drawn && writer) {
+          const o = { timestamp: frame.timestamp ?? undefined, duration: frame.duration ?? undefined, alpha: 'discard' as const };
+          await writer.write(drawn === 'as it is' ? frame.clone() : new VideoFrame(drawn as CanvasImageSource, o as VideoFrameInit));
+        }
+        if (drawn) this.showPreview();
+      } catch (e) {
+        if (run.over) return;
+        console.warn('[effects] one picture failed:', e);
+        await new Promise((r) => setTimeout(r, 50));
+      } finally {
+        frame.close();
+      }
+    };
     void (async () => {
+      let last: Promise<void> = Promise.resolve();
       for (;;) {
         const asked = performance.now();
         const { value: frame, done } = await reader.read();
         if (done || !frame) return;
         // No wait: it was here already.
         this.came(performance.now() - asked < WAITING_MS);
-        try {
-          if (run.over) return;
-          const size = [frame.displayWidth, frame.displayHeight] as const;
-          const drawn = await this.process(run, frame, ...size);
-          if (run.over) return;
-          if (drawn && writer) {
-            const o = { timestamp: frame.timestamp ?? undefined, duration: frame.duration ?? undefined, alpha: 'discard' as const };
-            await writer.write(drawn === 'as it is' ? frame.clone() : new VideoFrame(drawn as CanvasImageSource, o as VideoFrameInit));
-          }
-          if (drawn) this.showPreview();
-        } catch (e) {
-          if (run.over) return;
-          console.warn('[effects] one picture failed:', e);
-          await new Promise((r) => setTimeout(r, 50));
-        } finally {
-          frame.close();
-        }
+        if (run.over) return frame.close();
+        const before = last;
+        last = send(frame, this.begin(frame, frame.displayWidth, frame.displayHeight), before);
+        // Two at once, and in power saving one.
+        await (this.level().name === 'saver' ? last : before);
       }
     })().catch((e) => !run.over && console.warn('[effects] reading the camera ended:', e));
   }
@@ -354,7 +397,7 @@ export class EffectsEngine {
         this.came(late);
         late = false;
         busy = true;
-        this.process(run, video, video.videoWidth, video.videoHeight)
+        this.finish(run, this.begin(video, video.videoWidth, video.videoHeight))
           .then((drawn) => {
             if (!drawn || run.over) return;
             if (ctx) {
@@ -416,8 +459,8 @@ export class EffectsEngine {
     return c;
   }
 
-  /** The canvas to send, the camera's own picture when nothing is on, or null to skip this one. */
-  private async process(run: Run, picture: VideoFrame | HTMLVideoElement, width: number, height: number): Promise<Picture | 'as it is' | null> {
+  /** Starts looking for what is in a picture. Null to skip this one. */
+  private begin(picture: VideoFrame | HTMLVideoElement, width: number, height: number): Job | 'as it is' | null {
     const began = performance.now();
     this.warm();
     const needs = this.needs();
@@ -425,16 +468,34 @@ export class EffectsEngine {
     const level = this.level();
     if (level.name === 'saver' && began - this.lastBeganAt < SAVER_EVERY_MS) return null;
     this.lastBeganAt = began;
-    const dt = Math.min(200, began - this.lastDrawAt);
 
+    const job: Job = { picture, width, height, began, level, outline: null, found: Promise.resolve() };
     const finding: Promise<unknown>[] = [];
-    if (needs.person && this.finders.person?.state === 'ready') finding.push(this.findPerson(picture, began));
-    if (needs.face && this.finders.face?.state === 'ready' && began - this.lookedForFaceAt >= level.faceEveryMs) {
+    if (needs.person && this.finders.person?.state === 'ready') finding.push(this.findPerson(job));
+    const face = this.finders.face;
+    const who = needs.person && this.people.asking;
+    const every = needs.face ? level.faceEveryMs : WHO_EVERY_MS;
+    // Still at the last picture's face: that one, moved along, does for this one.
+    if ((needs.face || who) && face?.state === 'ready' && !face.busy && began - this.lookedForFaceAt >= every) {
       this.lookedForFaceAt = began;
-      finding.push(this.findFaces(picture, width, height, began));
+      const looking = this.findFaces(job);
+      if (needs.face) finding.push(looking);
+      else looking.catch(() => {});
     }
-    await Promise.all(finding);
+    job.found = Promise.all(finding);
+    // It is waited for in finish(), which may not have come to it yet.
+    job.found.catch(() => {});
+    return job;
+  }
+
+  /** The canvas to send, the camera's own picture when nothing is on, or null to skip this one. */
+  private async finish(run: Run, job: Job | 'as it is' | null): Promise<Picture | 'as it is' | null> {
+    if (!job || run.over) return null;
+    // Nothing was on when it came; if something is now, the next one has it, but for what must be hidden.
+    if (job === 'as it is') return backgroundActive(this.settings.background) ? null : job;
+    await job.found;
     if (run.over) return null;
+    const { picture, width, height, began, level } = job;
 
     const renderer = this.ensureRenderer();
     const protect = backgroundActive(this.settings.background);
@@ -443,9 +504,12 @@ export class EffectsEngine {
     const k = Math.min(1, level.maxHeight / Math.min(width, height));
     renderer.load(picture, Math.round((width * k) / 2) * 2, Math.round((height * k) / 2) * 2);
     const now = performance.now();
+    const dt = Math.min(200, now - this.lastDrawAt);
     // Nothing older than this very picture, but for a rare missed answer.
-    const outlined = !!this.mask && began - this.maskAt <= OUTLINE_KEEPS_MS;
-    renderer.setPerson(outlined ? this.mask : null, this.maskW, this.maskH);
+    const outline = job.outline ?? (this.lastShown && began - this.lastShown.at <= OUTLINE_KEEPS_MS ? this.lastShown : null);
+    const outlined = !!outline;
+    if (job.outline) this.lastShown = job.outline;
+    renderer.setPerson(outline?.mask ?? null, outline?.width ?? 0, outline?.height ?? 0);
     renderer.setFaces(this.tracker.at(now, dt, level.faceEveryMs));
     this.coverNow = !outlined;
     this.levelNow = level;
@@ -458,14 +522,13 @@ export class EffectsEngine {
     const gap = now - this.lastDrawAt;
     if (this.lastDrawAt && gap < 2000) this.fps = this.fps ? this.fps * 0.92 + (1000 / gap) * 0.08 : 1000 / gap;
     this.lastDrawAt = now;
-    // Not the first few: loading the drawing programs says nothing about the rest.
-    if (this.mode === 'auto' && this.drawn > 20 && this.auto.sample(lateness(this.ms, this.missed, this.auto.level), now)) this.say({ level: this.auto.level });
+    // Not the first few, nor while a finder loads: that says nothing about the rest.
+    if (this.finders.person?.state === 'loading' || this.finders.face?.state === 'loading') this.loadingAt = this.drawn;
+    if (this.mode === 'auto' && this.drawn - this.loadingAt > 20 && this.auto.sample(lateness(this.ms, this.missed, this.auto.level), now)) this.say({ level: this.auto.level });
     return renderer.canvas as Picture;
   }
   private coverNow = false;
   private levelNow: QualityLevel = QUALITY.balanced;
-  private maskW = 0;
-  private maskH = 0;
 
   /** After what is sent has been taken from the canvas, the same picture with the draft. */
   private showPreview(): void {
@@ -478,24 +541,46 @@ export class EffectsEngine {
     p.canvas.getContext('2d')?.drawImage(from as CanvasImageSource, 0, 0);
   }
 
-  private async findPerson(picture: VideoFrame | HTMLVideoElement, now: number): Promise<void> {
-    const small = await createImageBitmap(picture, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium' });
-    const r = await this.finders.person?.find(small, now);
-    if (r?.kind !== 'person') return;
-    const next = r.mask;
-    dropPatches(next, r.width, r.height);
-    if (this.mask && now - this.maskAt < 200) steady(next, this.mask);
-    this.mask = next;
-    this.maskW = r.width;
-    this.maskH = r.height;
-    this.maskAt = now;
+  private async findPerson(job: Job): Promise<void> {
+    const at = job.began;
+    const size = personSize(job.width, job.height);
+    const copying = createImageBitmap(job.picture, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'medium' });
+    // The finder takes one at a time, and the outlines are steadied in order.
+    const before = this.personTurn;
+    const mine = (async () => {
+      const small = await copying;
+      await before;
+      const r = await this.finders.person?.find(small, at);
+      if (r?.kind !== 'person') return;
+      const next: Outline = { mask: r.mask, width: r.width, height: r.height, at };
+      // Without a face finder nobody can be told from a thing, and all stay.
+      const faces = this.finders.face?.state === 'failed' ? null : at - this.facesAt < FACES_KEEP_MS ? this.faces : [];
+      this.people.keep(next.mask, next.width, next.height, faces, at);
+      const last = this.lastFound;
+      if (last && at - last.at < 200) steady(next.mask, last.mask);
+      this.lastFound = job.outline = next;
+    })();
+    this.personTurn = mine.catch(() => {});
+    return mine;
   }
 
-  private async findFaces(picture: VideoFrame | HTMLVideoElement, width: number, height: number, now: number): Promise<void> {
+  private async findFaces({ picture, width, height, began: now }: Job): Promise<void> {
     const k = Math.min(1, 480 / Math.max(width, height));
     const small = await createImageBitmap(picture, { resizeWidth: Math.round(width * k), resizeHeight: Math.round(height * k), resizeQuality: 'medium' });
     const r = await this.finders.face?.find(small, now);
-    if (r?.kind === 'face') this.tracker.update(r.points, Math.min(MAX_FACES, r.faces), now);
+    if (r?.kind !== 'face') return;
+    const one = LANDMARKS * 3;
+    const faces = Array.from({ length: r.faces }, (_, f) => r.points.subarray(f * one, (f + 1) * one));
+    // Forehead to chin, in the picture's own points.
+    const tall = (p: Float32Array) => Math.hypot((p[152 * 3] - p[10 * 3]) * width, (p[152 * 3 + 1] - p[10 * 3 + 1]) * height);
+    // By the nose.
+    this.faces = faces.map((p) => faceAt(p[3], p[4], tall(p), width, height));
+    this.facesAt = now;
+    // The nearest ones are drawn on.
+    const near = faces.length > MAX_FACES ? faces.sort((a, b) => tall(b) - tall(a)).slice(0, MAX_FACES) : faces;
+    const points = new Float32Array(near.length * one);
+    near.forEach((p, f) => points.set(p, f * one));
+    this.tracker.update(points, near.length, now);
   }
 }
 

@@ -4,7 +4,7 @@
  * quality. The drawing itself is checked in tests/unit/effects-engine.spec.ts.
  */
 import assert from "node:assert/strict";
-import { dropPatches, steady } from "../effects/outline";
+import { faceAt, People, steady } from "../effects/outline";
 import * as S from "../effects/settings";
 
 class Box {
@@ -174,18 +174,172 @@ async function main() {
   const box = (m: Uint8Array, x: number, y: number, w: number, h: number, v = 255) => {
     for (let j = y; j < y + h; j++) m.fill(v, j * W + x, j * W + x + w);
   };
-  await t("a stray patch of the room is dropped; a second person is not", () => {
+  /** The person at the camera, and something (or somebody) beside them. */
+  const two = (o: { beside?: boolean; neck?: number } = {}) => {
     const m = new Uint8Array(W * W);
     box(m, 80, 60, 90, 196);
-    box(m, 220, 200, 14, 14);
-    box(m, 10, 100, 45, 156);
-    dropPatches(m, W, W);
-    assert.equal(m[207 * W + 227], 0, "the patch");
-    assert.equal(m[150 * W + 120], 255, "the person");
-    assert.equal(m[180 * W + 30], 255, "the person beside them");
-    const nobody = new Uint8Array(W * W);
-    dropPatches(nobody, W, W);
+    if (o.beside !== false) box(m, 190, 100, 50, 156);
+    if (o.neck) box(m, 170, 150, 20, 60, o.neck);
+    return m;
+  };
+  const at = (m: Uint8Array, x: number, y: number) => m[y * W + x];
+  const ME = [120, 150] as const;
+  const BESIDE = [215, 180] as const;
+  /** A face 40 high, its nose here. */
+  const face = (x: number, y: number) => faceAt(x / W, y / W, 40, W, W);
+  const faceBeside = [face(215, 120)];
+
+  await t("what stands beside the person goes unless a face was seen in it; the person always stays", () => {
+    const people = new People();
+    const thing = two();
+    people.keep(thing, W, W, [], 0);
+    assert.equal(at(thing, ...BESIDE), 0, "the jacket on the chair");
+    assert.equal(at(thing, ...ME), 255, "the person, whose own face was not seen either");
+    assert.ok(people.asking, "worth looking for a face there");
+    const somebody = two();
+    people.keep(somebody, W, W, faceBeside, 500);
+    assert.equal(at(somebody, ...BESIDE), 255, "the person beside them");
+    for (let now = 1000; now < 200_000; now += 500) {
+      const down = two();
+      people.keep(down, W, W, now < 40_000 ? [] : faceBeside, now);
+      assert.equal(at(down, ...BESIDE), 255, `looking down at ${now}`);
+      assert.ok(people.asking, "and still looked at, so that they are not forgotten");
+    }
+    // Gone for over a minute, and what is there now is a thing again.
+    const left = two();
+    for (let now = 200_000; now < 262_000; now += 500) {
+      left.set(two());
+      people.keep(left, W, W, [], now);
+    }
+    assert.equal(at(left, ...BESIDE), 0, "a minute after the last face");
+    const alone = two({ beside: false });
+    people.keep(alone, W, W, [], 263_000);
+    assert.equal(people.asking, false, "nothing to ask about");
+  });
+
+  await t("something bigger than the person does not take their place once their face is seen", () => {
+    const people = new People();
+    const chair = () => {
+      const m = new Uint8Array(W * W);
+      box(m, 20, 60, 90, 196);
+      box(m, 140, 40, 100, 216);
+      return m;
+    };
+    people.keep(chair(), W, W, [], 0);
+    const m = chair();
+    people.keep(m, W, W, [face(65, 90)], 500);
+    assert.equal(at(m, 65, 150), 255, "the person");
+    assert.equal(at(m, 190, 150), 0, "the high chair");
+    // Much smaller, and it is somebody further back: the one at the camera stays as well.
+    const far = two();
+    new People().keep(far, W, W, faceBeside, 0);
+    assert.equal(at(far, ...ME), 255);
+  });
+
+  await t("two of a size with no face to be seen: it is the same one all the time", () => {
+    const people = new People();
+    for (let i = 0; i < 20; i++) {
+      const m = new Uint8Array(W * W);
+      box(m, 20, 60 + (i % 2) * 12, 90, 196 - (i % 2) * 12);
+      box(m, 140, 66, 90, 190);
+      people.keep(m, W, W, [], i * 50);
+      assert.equal(at(m, 65, 150), 255, `picture ${i}`);
+      assert.equal(at(m, 185, 150), 0, `picture ${i}`);
+    }
+  });
+
+  await t("a faint or a thin neck does not join a thing to the person", () => {
+    for (const neck of [140, 165]) {
+      const m = two({ neck });
+      new People().keep(m, W, W, [], 0);
+      assert.equal(at(m, ...BESIDE), 0, `a neck of ${neck}`);
+      assert.equal(at(m, ...ME), 255);
+    }
+    const thin = two();
+    box(thin, 170, 150, 20, 7);
+    new People().keep(thin, W, W, [], 0);
+    assert.equal(at(thin, ...BESIDE), 0, "a strap");
+  });
+
+  await t("somebody beside the person may move about without looking up", () => {
+    const people = new People();
+    const walk = (x: number, faces: ReturnType<typeof face>[], now: number) => {
+      const m = new Uint8Array(W * W);
+      box(m, 4, 60, 80, 196);
+      box(m, x, 120, 24, 136);
+      people.keep(m, W, W, faces, now);
+      return at(m, x + 12, 200);
+    };
+    walk(100, [faceAt(112 / W, 130 / W, 14, W, W)], 0);
+    for (let x = 100; x <= 228; x += 4) assert.equal(walk(x, [], (x - 99) * 300), 255, `at ${x}`);
+  });
+
+  await t("a thing run together with the person does not borrow their face", () => {
+    const people = new People();
+    for (let now = 0; now < 3000; now += 100) people.keep(two({ neck: 255 }), W, W, [face(125, 100)], now);
+    const m = two();
+    people.keep(m, W, W, [face(125, 100)], 3000);
+    assert.equal(at(m, ...ME), 255);
+    assert.equal(at(m, ...BESIDE), 0);
+  });
+
+  await t("without a face finder everybody stays, and a stray patch still goes", () => {
+    const m = two();
+    box(m, 20, 200, 14, 14);
+    new People().keep(m, W, W, null, 0);
+    assert.equal(at(m, ...BESIDE), 255);
+    assert.equal(at(m, 27, 207), 0, "the patch");
+  });
+
+  await t("nothing faint is left where nobody is, and the person's own soft edge is", () => {
+    const m = two({ beside: false });
+    box(m, 10, 100, 40, 100, 60);
+    box(m, 76, 60, 4, 196, 80);
+    new People().keep(m, W, W, [], 0);
+    assert.equal(at(m, 30, 150), 0, "a wisp of the room");
+    assert.equal(at(m, 77, 150), 80, "the edge");
+    const nobody = new Uint8Array(W * W).fill(50);
+    new People().keep(nobody, W, W, [], 0);
     assert.ok(nobody.every((v) => v === 0));
+  });
+
+  await t("a hand held up stays; once it has not moved for a while it is a thing", () => {
+    const people = new People();
+    const hand = (now: number) => {
+      const m = two({ beside: false });
+      box(m, 200, 40, 32, 50);
+      people.keep(m, W, W, [], now);
+      return at(m, 216, 60);
+    };
+    people.keep(two({ beside: false }), W, W, [], 0);
+    assert.equal(hand(100), 255);
+    assert.equal(hand(2000), 255);
+    assert.equal(hand(4000), 0);
+    assert.equal(hand(4100), 0, "and does not blink back");
+  });
+
+  await t("an arm joined at a thin wrist stays; a thing just hidden and then leant against does not", () => {
+    const joined = () => {
+      const m = two({ beside: false });
+      box(m, 170, 150, 20, 7);
+      box(m, 190, 130, 40, 50);
+      return m;
+    };
+    const faint = joined();
+    box(faint, 170, 150, 20, 7, 140);
+    new People().keep(faint, W, W, [], 0);
+    assert.equal(at(faint, 210, 150), 0, "a faint bridge is no wrist");
+    const arm = joined();
+    new People().keep(arm, W, W, [], 0);
+    assert.equal(at(arm, 210, 150), 255, "the arm");
+    const people = new People();
+    const apart = two({ beside: false });
+    box(apart, 190, 130, 40, 50);
+    people.keep(apart, W, W, [], 0);
+    assert.equal(at(apart, 210, 150), 0, "the bag");
+    const leant = joined();
+    people.keep(leant, W, W, [], 3000);
+    assert.equal(at(leant, 210, 150), 0, "the bag, leant against");
   });
 
   await t("an edge that wavers is eased; someone moving is followed at once", () => {

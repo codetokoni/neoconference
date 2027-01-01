@@ -34,6 +34,12 @@ strongly blurred. If finding the person fails, the presenter is told and can
 try again or choose to go on without a background. If finding the face fails,
 only makeup and lenses go away.
 
+The finder is as sure of a jacket on a chair as of a person, so what it finds
+is sorted once more (`outline.ts`). The biggest shape is the person at the
+camera and stays. Anything else stays only once a face has been seen in it,
+and for a minute after the last one: somebody beside them does, and things do
+not. Somebody far behind, whose face is too small to be found, is hidden too.
+
 ## Setting it up
 
 - No new keys, accounts, payments or environment variables.

@@ -1,7 +1,7 @@
 // Puts MediaPipe's browser files where Video Effects asks for them
 // (src/lib/effects/finder.ts): public/mediapipe/<version>/. They come with
 // the @mediapipe/tasks-vision package, so they are copied before dev and build
-// rather than kept in git (19 MB). The two models are in git, in
+// rather than kept in git (19 MB). The models are in git, in
 // public/effects/models/, and are checked here: a changed model would be a
 // different one from the one that was tested and licensed.
 import { createHash } from "node:crypto";
@@ -23,6 +23,7 @@ if (version !== wanted) {
 
 const MODELS = {
   "public/effects/models/v1/selfie_segmenter.tflite": "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b",
+  "public/effects/models/v1/selfie_segmenter_landscape.tflite": "490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e",
   "public/effects/models/v1/face_landmarker.task": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
 };
 for (const [file, sha] of Object.entries(MODELS)) {

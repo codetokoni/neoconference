@@ -7,6 +7,7 @@ point is sent anywhere, and nothing here needs an account, a key or a payment.
 | --- | --- | --- | --- |
 | MediaPipe Tasks Vision (Google) | 0.10.14 | Apache-2.0 | npm `@mediapipe/tasks-vision`; its browser files are copied to `public/mediapipe/0.10.14/` by `scripts/effects-assets.mjs` |
 | Selfie Segmenter model (Google) | `float16/1`, SHA-256 `191ac952…6658b` | Apache-2.0 | `public/effects/models/v1/selfie_segmenter.tflite` |
+| Selfie Segmenter model, landscape (Google) | `float16/1`, SHA-256 `490e9ea7…96b8e` | Apache-2.0 | `public/effects/models/v1/selfie_segmenter_landscape.tflite` |
 | Face Landmarker model bundle (Google) | `float16/1`, SHA-256 `64184e22…bc9ff` | Apache-2.0 | `public/effects/models/v1/face_landmarker.task` |
 | Photo "office" by Nastuh Abootalebi | | Unsplash License | `public/backgrounds/office.jpg` |
 | Photo "library" by Robert, Visual Diary | | Unsplash License | `public/backgrounds/library.jpg` |
