@@ -25,7 +25,7 @@ If only one channel is ready, send that one. Confirm again later to add the othe
 
 ## Speed
 
-Email 2 a second, KingsChat 1 a second (`PACE` in `src/lib/comms/christmas/campaign.ts`). The 30-second scheduler tick alone sends for about 6 seconds of each 30, so roughly 1,500 emails and 750 KingsChat messages an hour. With the admin page open it sends almost all the time.
+Email 2 a second, KingsChat 1 a second (`PACE` in `src/lib/comms/greetings/engine.ts`, shared with [New Year 2027](new-year-2027.md)). The 30-second scheduler tick alone sends for about 6 seconds of each 30, so roughly 1,500 emails and 750 KingsChat messages an hour. With the admin page open it sends almost all the time.
 
 ## Settings used (names only)
 

@@ -231,6 +231,8 @@ export interface DeliveryId {
   year: number;
   accountId: string;
   channel: CardChannel;
+  /** Which greeting. Left out: Christmas, whose keys and links must stay as they were. */
+  campaign?: string;
 }
 
 /**
@@ -239,8 +241,9 @@ export interface DeliveryId {
  * this only lets a safe retry be recognised by the provider too.
  */
 export function deliveryKey(d: DeliveryId): string {
-  if (![d.environment, d.productId, d.accountId].every((v) => ID.test(v)) || !CARD_CHANNELS.includes(d.channel) || !Number.isInteger(d.year)) throw new Error("Invalid delivery key");
-  return `xmas-${createHash("sha256").update(JSON.stringify([d.environment, d.productId, CAMPAIGN, d.year, d.accountId, d.channel])).digest("hex")}`;
+  const campaign = d.campaign ?? CAMPAIGN;
+  if (![d.environment, d.productId, d.accountId, campaign].every((v) => ID.test(v)) || !CARD_CHANNELS.includes(d.channel) || !Number.isInteger(d.year)) throw new Error("Invalid delivery key");
+  return `${campaign === CAMPAIGN ? "xmas" : campaign}-${createHash("sha256").update(JSON.stringify([d.environment, d.productId, campaign, d.year, d.accountId, d.channel])).digest("hex")}`;
 }
 
 /** Same person's address or KingsChat id under two accounts of one app. */
@@ -253,7 +256,7 @@ export const contactDigest = (channel: CardChannel, contact: string): string =>
  */
 export function cardToken(secret: string, d: Omit<DeliveryId, "channel"> & { version: string }): string {
   if (secret.length < 24) throw new Error("The card link secret is too short");
-  return createHmac("sha256", secret).update(JSON.stringify(["christmas-card", d.environment, d.productId, d.year, d.accountId, d.version])).digest("base64url");
+  return createHmac("sha256", secret).update(JSON.stringify([`${d.campaign ?? CAMPAIGN}-card`, d.environment, d.productId, d.year, d.accountId, d.version])).digest("base64url");
 }
 export const isCardToken = (t: unknown): t is string => typeof t === "string" && /^[A-Za-z0-9_-]{43}$/.test(t);
 /** What is stored and looked up. */
@@ -266,9 +269,9 @@ export function sendWindow(year: number): { start: number; end: number } {
   return { start: Date.UTC(year, 11, 24, 23), end: Date.UTC(year, 11, 25, 23) };
 }
 
-/** A time to start, or why not. `null` means now. */
-export function checkSchedule(at: number | null, now: number, year: number): { ok: true; startsAt: number } | { ok: false; error: "too_late" | "too_early" | "past" | "outside_day" } {
-  const w = sendWindow(year);
+/** A time to start, or why not. `null` means now. A year means its Christmas Day. */
+export function checkSchedule(at: number | null, now: number, when: number | { start: number; end: number }): { ok: true; startsAt: number } | { ok: false; error: "too_late" | "too_early" | "past" | "outside_day" } {
+  const w = typeof when === "number" ? sendWindow(when) : when;
   if (now >= w.end) return { ok: false, error: "too_late" };
   if (at === null) return now < w.start ? { ok: false, error: "too_early" } : { ok: true, startsAt: now };
   if (!Number.isFinite(at) || at < w.start || at >= w.end) return { ok: false, error: "outside_day" };
@@ -339,12 +342,13 @@ export const CARD_HEADERS: Record<string, string> = {
 /** A whole page with no scripts, tracking or outside files. Link previews stay generic. */
 export function cardPageHtml(o: { app: string; alt: string; imagePath: string } | { app: string; gone: true }): string {
   const e = escapeText;
+  // Every dead link gets this page, whichever greeting it was for.
+  if ("gone" in o) return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>A card from ${e(o.app)}</title><style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;background:#0b1430;color:#fff9e9;font:17px/1.5 Georgia,serif;text-align:center}</style></head><body><h1>This card is no longer available</h1><p>Card links work for 30 days. Thank you for using ${e(o.app)}.</p></body></html>`;
   const head =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>A Christmas card from ${e(o.app)}</title>` +
     `<meta property="og:title" content="A Christmas card from ${e(o.app)}"><meta property="og:description" content="A private Christmas greeting.">` +
     `<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px;box-sizing:border-box;background:#073e36;color:#fff9e9;font:17px/1.5 Georgia,serif;text-align:center}img{display:block;width:100%;max-width:min(600px,calc((100vh - 130px)*.8889));height:auto;border-radius:6px}a{background:#fff9e9;color:#073e36;padding:12px 24px;border-radius:999px;text-decoration:none}a:focus-visible{outline:3px solid #dcb65e;outline-offset:3px}</style></head><body>`;
-  if ("gone" in o) return `${head}<h1>This card is no longer available</h1><p>Card links work for 30 days. Merry Christmas from ${e(o.app)}.</p></body></html>`;
   return `${head}<img src="${e(o.imagePath)}" width="1200" height="1350" alt="${e(o.alt)}"><a href="${e(o.imagePath)}?download=1" download="christmas-card.jpg">Download your card</a></body></html>`;
 }
 export const CARD_PAGE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

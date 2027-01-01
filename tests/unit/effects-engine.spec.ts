@@ -453,21 +453,22 @@ test("somebody beside the person stays in the picture once their face is seen, a
     await f.until(() => e.status.person === "ready");
     await f.settle(w, 1500, 20);
     const look = () => ({ me: f.average(w.last, 180 / 640, 0.42), body: f.average(w.last, 500 / 640, 0.93), head: f.average(w.last, 500 / 640, 0.42) });
-    const turned = look();
-    const found = (e as unknown as { people: { asking: boolean } }).people.asking;
-    // By now a face has been looked for, and none was there.
-    await f.until(() => (e as unknown as { finders: { face?: { state: string } } }).finders.face?.state === "ready");
+    const inside = e as unknown as { people: { asking: boolean }; finders: { face?: { state: string } } };
+    await f.until(() => inside.people.asking);
+    // Until a face has been looked for, the biggest shape is the one that
+    // stays, and on a busy computer that can be the head of hair.
+    await f.until(() => inside.finders.face?.state === "ready");
     await f.settle(w, 1200, 15);
+    const turned = look();
     faceless = false;
     await f.settle(w, 3000, 30);
     const somebody = look();
     clearInterval(timer);
-    return { found, turned, somebody, face: e.status.face };
+    return { turned, somebody, face: e.status.face };
   });
   const wall = [14, 116, 144];
   const isWall = (c: number[]) => Math.max(...c.map((v, i) => Math.abs(v - wall[i]))) < 12;
   const why = JSON.stringify({ turned: r.turned, somebody: r.somebody });
-  expect(r.found, "the finder took it for a person").toBe(true);
   expect(isWall(r.turned.me), why).toBe(false);
   expect(isWall(r.turned.body), why).toBe(true);
   expect(isWall(r.turned.head), why).toBe(true);

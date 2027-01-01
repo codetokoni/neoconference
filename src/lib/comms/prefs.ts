@@ -26,7 +26,7 @@ export const PREF_CATEGORIES = [
   { key: "announcements", label: "Announcements", description: `News about ${BRAND.name}: events, changes to the service, planned maintenance.` },
   { key: "product", label: "Product updates", description: "New features and tips for getting more out of your meetings." },
   { key: "reminders", label: "Usage reminders", description: "When you are close to your plan's meeting or recording allowance." },
-  { key: "greetings", label: "Greetings", description: `An occasional card from ${BRAND.name}, such as at Christmas. Always optional.` },
+  { key: "greetings", label: "Greetings", description: `An occasional card from ${BRAND.name}, such as at Christmas or New Year. Always optional.` },
 ] as const;
 
 export type PrefCategory = (typeof PREF_CATEGORIES)[number]["key"];

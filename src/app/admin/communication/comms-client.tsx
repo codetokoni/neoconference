@@ -29,7 +29,7 @@ import {
   useUrlFilters,
 } from "../ui";
 import { formatMessage } from "@/lib/comms/format";
-import { ChristmasTab } from "./christmas-tab";
+import { ChristmasTab, NewYearTab } from "./greeting-tab";
 import { DeliveryTab, PrefsTab, RemindersTab } from "./comms-extra";
 import { BRAND } from "@/lib/brand";
 
@@ -88,6 +88,7 @@ const TABS = [
   { id: "reminders", label: "Reminders" },
   { id: "prefs", label: "Preferences" },
   { id: "christmas", label: "Christmas cards" },
+  { id: "new-year", label: "New Year 2027" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 const URL_DEFAULTS = { tab: "compose", send: "", q: "", status: "", failed: "" };
@@ -130,6 +131,8 @@ export default function CommsClient() {
           <RemindersTab />
         ) : tab === "christmas" ? (
           <ChristmasTab />
+        ) : tab === "new-year" ? (
+          <NewYearTab />
         ) : (
           <PrefsTab />
         )}
