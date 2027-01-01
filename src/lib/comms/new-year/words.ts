@@ -45,6 +45,29 @@ const wordsOf = (app: string) => {
   return w;
 };
 
+/** Mailboxes and stand-ins: nobody's name. */
+const NOBODY = /^(?:new user|user|member|guest|host|admin|administrator|test|tester|demo|unknown|anonymous|friend|info|office|support|contact|sales|hello|mail|email|team|account|accounts|noreply|no reply|null|none|undefined|deleted(?: user| account)?|king ?s ?chat(?: user)?|kc user)$/iu;
+
+/**
+ * For somebody the stricter rules leave without a name: the name their
+ * account shows, tidied, even when it is also their username. The owner asked
+ * for this on 1 January 2027, so that "Friend" is only for those who have
+ * none. Never a whole address, a link or an id. Pass the best source first.
+ */
+export function shownName(sources: readonly unknown[]): string | null {
+  for (const raw of sources) {
+    if (typeof raw !== "string" || raw.length > 200) continue;
+    const v = tidy(raw);
+    if (/[@<>{}:/\\]|www\.|\.(?:com|net|org|app|io)\b/iu.test(v) || /^(?:user|kc|acct|id)[-_ ]?\d|^(?:user|kc|acct)_|^[a-f0-9-]{20,}$/iu.test(v)) continue;
+    // "ada_obi77" is Ada Obi; "x7k2p" is nobody.
+    const parts = v.replace(/[._|]+/gu, " ").split(/\s+/u).map((w) => w.replace(/^[\d-]+|[\d-]+$/gu, "")).filter(Boolean);
+    const name = parts.map((w) => (w === w.toLowerCase() ? w.replace(/^\p{L}/u, (c) => c.toUpperCase()) : w)).join(" ");
+    if (!parts.some((w) => graphemes(w).length >= 3) || /\d/u.test(name) || NOBODY.test(name) || graphemes(name).length > 80) continue;
+    return name;
+  }
+  return null;
+}
+
 export interface NewYearCopy {
   app: string;
   name: string;

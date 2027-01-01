@@ -213,6 +213,11 @@ async function main() {
     assert.equal(of({ fullName: "ada", email: "ada@home.org" }), "Friend");
     assert.equal(of({ fullName: "adao", username: "adao" }), "Friend");
   });
+  await t("a name that is also a username is printed, tidied; ids, addresses and mailboxes never are", async () => {
+    for (const [from, to] of [["Victoragbasa", "Victoragbasa"], ["ada_obi77", "Ada Obi"], ["grace.eze", "Grace Eze"], ["McDonald", "McDonald"]]) assert.equal(w.shownName([from]), to);
+    for (const bad of ["ada@home.org", "user123", "user_2abCdEf", "x7k2p", "12345", "info", "New user", "https://x.org", "5f2b9c1d8e7a4b3c2d1e0f", "", null]) assert.equal(w.shownName([bad]), null, String(bad));
+    assert.equal(w.shownName(["guest", "bola_ade"]), "Bola Ade");
+  });
   await t("long, accented, Yoruba, right-to-left and CJK names print; what cannot print is held", async () => {
     for (const name of ["Adaeze Nwachukwu-Chukwunonso Ikenna", "Bọ́lá Ọláńrewájú", "أمينة", "אֲבִיגַיִל", "王晓明", "김민수", "Zoë Çelik", "Ирина"]) {
       assert.ok(shipped.drawable(name), name);

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { greetingEngine } from "@/lib/comms/greetings/engine";
 import type { Design } from "@/lib/comms/greetings/season";
 import { loadKit } from "@/lib/comms/new-year/kit";
-import { NEW_YEAR, NEW_YEAR_LATEST_END, NEW_YEAR_WINDOW, NEW_YEAR_YEAR, newYearChat, newYearCopy, newYearEmail } from "@/lib/comms/new-year/words";
+import { NEW_YEAR, NEW_YEAR_LATEST_END, NEW_YEAR_WINDOW, NEW_YEAR_YEAR, newYearChat, newYearCopy, newYearEmail, shownName } from "@/lib/comms/new-year/words";
 
 /** The name on the artwork, whatever the site is called. */
 export const NEW_YEAR_APP = "NeoLinguaMeet";
@@ -22,7 +22,11 @@ async function design(): Promise<Design> {
   return {
     revision: kit.revision,
     problem: kit.problem,
-    resolveName: kit.resolveName,
+    resolveName(p) {
+      const best = kit.resolveName(p);
+      const shown = best.fallback ? shownName([p.preferredName, p.firstName, p.fullName, p.kcProfileName, p.username, p.kcUsername]) : null;
+      return shown ? kit.resolveName({ preferredName: shown }) : best;
+    },
     drawable: kit.drawable,
     alt: (name) => newYearCopy(name, NEW_YEAR_APP).alt,
     async greet(name, stored) {

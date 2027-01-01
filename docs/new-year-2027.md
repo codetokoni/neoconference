@@ -14,7 +14,7 @@ Any other edition can be previewed and tested, but not sent to everyone. To chan
 
 ## What differs from Christmas
 
-- **Names:** the meeting name the person chose, then first name, full name, and the KingsChat profile name. None of these gives "Dear Friend,". A name the fonts can't draw is held and counted for review.
+- **Names:** the meeting name the person chose, then first name, full name, and the KingsChat profile name. If these give none, the card uses the name the account shows, tidied, even when it is also a username ("ada_obi77" becomes "Ada Obi"). "Dear Friend," is only for people with no name at all. A name the fonts can't draw is held and counted for review.
 - **When:** from 00:00 on 1 January 2027 in Lagos. The owner picks the last day, up to 14 January. If 1 January has passed, a later last day has to be chosen on purpose. Whoever is left after the last day is not sent to later by itself.
 - **Speed:** at most 1,500 emails and 90 KingsChat messages an hour. KingsChat stops an account that sends more. 3,400 people take about 38 hours. Sending carries on without the page open.
 - **Live preview, test to me, CSV report:** on the page. The report lists account ids, with no names, addresses, KingsChat ids or links.
