@@ -189,7 +189,7 @@ async function main() {
     assert.equal(c.subject, "Happy New Year 2027, Victor! A card from NeoLinguaMeet");
     assert.equal(
       w.newYearChat(c, { origin: "https://a.org", cardUrl: "https://a.org/card/x" }),
-      "Happy New Year 2027, Victor! 🎉\n\nMay God fill your home with peace, your heart with joy and your year with beautiful connections.\n\nWith love,\nThe NeoLinguaMeet Team\n\nOpen your New Year card\nhttps://a.org/card/x",
+      "Happy New Year 2027, Victor! 🎉\n\nGod will preserve you as you walk\nthrough the thickest darkness.\nYou are preserved forever.\nYou are preserved in Jesus Christ.\n\nWith love,\nThe NeoLinguaMeet Team\n\nOpen your New Year card\nhttps://a.org/card/x",
     );
     const m = w.newYearEmail(w.newYearCopy("O'Brien", "NeoLinguaMeet"), await shipped.draw("O'Brien"), { origin: "https://a.org", unsubscribeUrl: "https://a.org/u?a=1&b=2" });
     // The supplied templates, filled in, are exactly what goes out.
@@ -444,7 +444,7 @@ async function main() {
     process.env.NEW_YEAR_KIT_DIR = approved;
     await x.sendTest("owner", "email", { self: true });
     const after = (await kv.hget<{ obj: string; rev: string }>(cards.keyIn("production", "cards"), "owner"))!;
-    assert.ok(after.obj !== before && after.rev === "personalized-v2");
+    assert.ok(after.obj !== before && after.rev === "personalized-v3");
     // ada's email goes; her KingsChat is still waiting when the artwork changes again.
     onChat = () => new Response("{}", { status: 429, headers: { "retry-after": "60" } });
     await confirm();

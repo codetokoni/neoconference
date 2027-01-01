@@ -12,7 +12,7 @@ import { escapeText, graphemes, isJpeg, ownUrl, tidy, type InlineImage } from ".
 export const NEW_YEAR = "new-year-2027";
 export const NEW_YEAR_YEAR = 2027;
 /** The only artwork that may go to everyone. Anything else can be previewed and tested. */
-export const APPROVED_REVISION = "personalized-v2";
+export const APPROVED_REVISION = "personalized-v3";
 export const APPROVED_SIZE = { width: 1122, height: 1550 } as const;
 
 /** 1 January 2027 in Lagos (UTC+1), as [start, end) in epoch ms. */
@@ -20,11 +20,18 @@ export const NEW_YEAR_WINDOW = { start: Date.UTC(2026, 11, 31, 23), end: Date.UT
 /** KingsChat can take days. The owner may choose a later end, up to the end of 14 January in Lagos. */
 export const NEW_YEAR_LATEST_END = Date.UTC(2027, 0, 14, 23);
 
+/** The blessing on both cards, line for line, as the owner gave it on 1 January 2027. */
+const BLESSING = [
+  "God will preserve you as you walk",
+  "through the thickest darkness.",
+  "You are preserved forever.",
+  "You are preserved in Jesus Christ.",
+];
+
 /** What each app says, as its own card does. The colours are its email's. */
-const APPS: Record<string, { thanks: string; blessing: string; scene: string; paper: string; ink: string; love: string }> = {
+const APPS: Record<string, { thanks: string; scene: string; paper: string; ink: string; love: string }> = {
   NeoReview: {
     thanks: "Thank you for letting us be part of your creative process, from the first cut to the final frame.",
-    blessing: "May God bless the work of your hands and fill your year with stories worth telling.",
     scene: "A golden filmstrip frames a sunrise over the mountains.",
     paper: "#f4eff5",
     ink: "#280b32",
@@ -32,7 +39,6 @@ const APPS: Record<string, { thanks: string; blessing: string; scene: string; pa
   },
   NeoLinguaMeet: {
     thanks: "Thank you for bringing people together across languages and time zones with NeoLinguaMeet.",
-    blessing: "May God fill your home with peace, your heart with joy and your year with beautiful connections.",
     scene: "Golden light rises over Africa as waves of sound cross the horizon.",
     paper: "#eff3fa",
     ink: "#031b42",
@@ -91,7 +97,7 @@ export function newYearCopy(rawName: string, app: string): NewYearCopy {
 const signed = (c: NewYearCopy) => `With love,\nThe ${c.app} Team`;
 
 export function newYearChat(c: NewYearCopy, o: { origin: string; cardUrl: string }): string {
-  return [`Happy New Year 2027, ${c.name}! 🎉`, wordsOf(c.app).blessing, signed(c), `Open your New Year card\n${ownUrl(o.cardUrl, o.origin)}`].join("\n\n");
+  return [`Happy New Year 2027, ${c.name}! 🎉`, BLESSING.join("\n"), signed(c), `Open your New Year card\n${ownUrl(o.cardUrl, o.origin)}`].join("\n\n");
 }
 
 /** The supplied responsive layout, word for word. */
@@ -111,7 +117,7 @@ export function newYearEmail(
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="x-apple-disable-message-reformatting"><title>Happy New Year 2027 from ${e(c.app)}!</title></head>
 <body style="margin:0;padding:0;background:${w.paper};color:${w.ink}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${e(w.blessing)}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${e(BLESSING.join(" "))}</div>
 <div align="center" style="text-align:center;padding:12px 8px">
 <!--[if mso]><style>img.postcard{width:560px !important;height:${tall}px !important}</style><table role="presentation" width="560" border="0" cellpadding="0" cellspacing="0" align="center"><tr><td align="center"><![endif]-->
 <div style="max-width:560px;margin:0 auto;background-color:#ffffff">
@@ -119,7 +125,7 @@ export function newYearEmail(
 <div align="center" style="padding:26px 22px 25px;font:17px/1.55 Arial,Helvetica,sans-serif;color:${w.ink};overflow-wrap:anywhere">
 <h1 style="word-break:break-word;overflow-wrap:anywhere;font: bold 27px/1.2 Georgia,serif;margin:0 0 15px;color:${w.ink}">Happy New Year, <bdi>${e(c.name)}</bdi>!</h1>
 <p style="margin:0 0 14px">${e(w.thanks)}</p>
-<p style="margin:0 0 20px">${e(w.blessing)}</p>
+<p style="margin:0 0 20px">${BLESSING.map(e).join("<br>")}</p>
 <p style="margin:0;font:italic 18px/1.4 Georgia,serif;color:${w.love}">With love,</p>
 <p style="margin:2px 0 0;font-weight:bold">The ${e(c.app)} Team</p>
 </div><div align="center" style="border-top:1px solid #dedee5;padding:17px 16px;color:#4d5464;font:13px/1.6 Arial,sans-serif">You received this greeting because you use ${e(c.app)}.<br><a href="${e(unsub)}" style="color:#36425d">Unsubscribe from greetings</a></div></div>
@@ -128,7 +134,7 @@ export function newYearEmail(
   return {
     subject: c.subject,
     html,
-    text: [`Happy New Year, ${c.name}!`, w.thanks, w.blessing, signed(c), `Unsubscribe from greetings\n${unsub}`].join("\n\n"),
+    text: [`Happy New Year, ${c.name}!`, w.thanks, BLESSING.join("\n"), signed(c), `Unsubscribe from greetings\n${unsub}`].join("\n\n"),
     attachments: [{ filename: newYearFile(c.app), content: picture.jpeg, contentType: "image/jpeg", contentId: cid }],
   };
 }

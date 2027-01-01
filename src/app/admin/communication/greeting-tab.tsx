@@ -90,7 +90,7 @@ const NEW_YEAR: Ui = {
   width: 1122,
   height: 1550,
   file: "NeoLinguaMeet_New_Year_2027_sample.jpg",
-  approvedArtwork: "personalized-v2",
+  approvedArtwork: "personalized-v3",
 };
 const UiCtx = createContext<Ui>(CHRISTMAS);
 const useUi = () => useContext(UiCtx);
@@ -116,7 +116,7 @@ const REASON: Record<string, string> = {
   name_needs_review: "Name the card cannot draw",
 };
 const NEED: Record<string, string> = {
-  artwork_not_approved: "Install the approved personalized-v2 artwork. Until then only previews and tests work",
+  artwork_not_approved: "Install the approved personalized-v3 artwork. Until then only previews and tests work",
   artwork_unreadable: "The card artwork is missing or damaged on the server",
   not_production: "This is not the live site, so only tests can be sent here",
   kc_sender_not_chosen: "Choose the KingsChat account that sends the cards",
