@@ -212,7 +212,100 @@ class BackgroundProtectionTest {
         b.engine.apply(protect)
         val out = b.settle(Room.picture())
         assertTrue("the person is gone too", Room.blue(out) > 180 * 360 * 0.9)
-        assertTrue("the lamp shows", Color.green(out.getPixel(520, 56)) < 80)
+        assertTrue("the lamp shows", Color.green(out.getPixel(520, 100)) < 80)
+    }
+
+    /** The finder is as sure of this as of the person; it stands beside them, at the right. */
+    private val jacket = object : PersonFinder {
+        override fun find(picture: Bitmap, timeMs: Long): PersonMask {
+            val m = BlueFinder().find(picture, timeMs)!!
+            for (y in 40..139) for (x in 195..244) m.values[y * m.w + x] = 1f
+            return m
+        }
+        override fun close() {}
+    }
+    private fun jacketShows(b: Bitmap) = Color.green(b.getPixel(550, 300)) > 150
+    private fun personShows(b: Bitmap) = Color.blue(b.getPixel(310, 300)) > 150
+
+    /** A jacket on a chair is hidden, somebody beside the person is not: a face tells which. */
+    @Test fun aThingBesideThePersonIsHiddenAndSomebodyIsNot() {
+        val person = FaceAt(0.48, 0.35, 0.1, 0.1)
+        val beside = FaceAt(0.86, 0.45, 0.2, 0.2)
+        val looked = java.util.concurrent.atomic.AtomicInteger()
+        val finders = FakeFinders({ jacket })
+        finders.who = { looked.incrementAndGet(); listOf(person) }
+        val b = bench(finders)
+        b.engine.apply(protect)
+        b.settle(Room.picture(), more = 100)
+        b.seen.clear()
+        b.until("looked for faces", Room.picture()) { looked.get() >= 2 }
+        assertTrue("the person is gone", b.seen.all { personShows(it.picture) })
+        assertEquals("the jacket shows", 0, b.seen.count { jacketShows(it.picture) })
+        assertEquals("nobody asked for makeup", "off", b.engine.status()["face"])
+
+        finders.who = { listOf(person, beside) }
+        b.until("somebody with a face shows", Room.picture()) { jacketShows(b.seen.last().picture) }
+        // Looking away: no less a person.
+        finders.who = { listOf(person) }
+        b.play(2000) { Room.picture() }
+        assertTrue("gone as soon as they look away", jacketShows(b.seen.last().picture))
+        assertTrue(personShows(b.seen.last().picture))
+    }
+
+    /** What is found beside the person does not hold anything up, and is not for ever. */
+    @Test fun facesThatCannotBeLookedForHideNobody() {
+        val finders = FakeFinders({ jacket })
+        finders.who = { error("the phone cannot") }
+        val b = bench(finders)
+        b.engine.apply(protect)
+        b.until("everybody shows", Room.picture()) { b.seen.last().picture.let { jacketShows(it) && personShows(it) } }
+        assertEquals("on", b.engine.status()["person"])
+        assertEquals("nothing is told of it", null, b.engine.status()["reason"])
+    }
+
+    /** One person alone: no model is opened for nothing. */
+    @Test fun nobodyIsLookedForWhenThereIsOnlyOne() {
+        var looked = 0
+        val finders = FakeFinders()
+        finders.who = { looked++; emptyList() }
+        val b = bench(finders)
+        b.engine.apply(protect)
+        b.settle(Room.picture(), more = 1500)
+        assertEquals(0, looked)
+    }
+
+    /** The real finders, a phone on its side: two people stay, and a coat without a head goes. */
+    @Test fun twoPeopleStayAndACoatGoes() {
+        val p = Bench.picture("business-person.png", 720)
+        fun scene(coat: Boolean) = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also {
+            val c = android.graphics.Canvas(it)
+            c.drawColor(Color.WHITE)
+            c.drawBitmap(p, 60f, 0f, null)
+            val at = android.graphics.RectF(760f, 72f, 760f + p.width * 0.9f, 720f)
+            val from = if (coat) android.graphics.Rect(0, p.height * 36 / 100, p.width, p.height) else null
+            if (coat) at.top += at.height() * 0.36f
+            c.drawBitmap(p, from, at, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        }
+        // Their jackets: the one at the camera, and the one beside them.
+        fun dark(b: Bitmap, x: Int, y: Int) = b.getPixel(x, y).let { Color.red(it) < 110 }
+        val both = scene(coat = false)
+        val b = bench(MediaPipeFinders(Bench.context))
+        b.engine.apply(protect)
+        b.settle(both, more = 200)
+        b.until("the second person shows", both) { dark(b.seen.last().picture, 860, 520) }
+        b.play(500) { both }
+        Bench.save("two-people", b.seen.last().picture)
+        assertTrue("the one at the camera", dark(b.seen.last().picture, 150, 470))
+        b.close()
+
+        val coat = scene(coat = true)
+        val other = bench(MediaPipeFinders(Bench.context))
+        other.engine.apply(protect)
+        other.settle(coat, more = 200)
+        other.play(3000) { coat }
+        Bench.save("a-coat", other.seen.last().picture)
+        assertTrue("the one at the camera", dark(other.seen.last().picture, 150, 470))
+        assertTrue("the coat shows", !dark(other.seen.last().picture, 860, 520))
     }
 
     /** A phone busy with something else: started afresh, nobody is told of a failure. */
@@ -302,7 +395,8 @@ class BackgroundProtectionTest {
     }
 
     @Test fun aSlowFinderIsToldAsMissedPictures() {
-        val b = bench(FakeFinders({ BlueFinder(delay = 120) }))
+        // Slow beside the drawing, which takes a tenth of a second on some emulators.
+        val b = bench(FakeFinders({ BlueFinder(delay = 500) }))
         b.engine.apply(protect)
         b.until("missing pictures", Room.picture()) { b.engine.status()["missed"] as Double > 0.4 }
     }

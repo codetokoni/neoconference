@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 
 device=${1:-emulator-5554}
-tests=${2:-BackgroundProtectionTest,FaceEffectsTest,PicturesTest,EffectsPrivacyTest}
+tests=${2:-OutlineTest,BackgroundProtectionTest,FaceEffectsTest,PicturesTest,EffectsPrivacyTest}
 case $device in
   emulator-*) ;;
   *) echo "Only an emulator: this installs over the app and writes into it." >&2; exit 2 ;;

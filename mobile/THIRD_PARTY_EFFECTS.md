@@ -26,11 +26,14 @@ published by Google, state Apache License 2.0 for each.
 | File | Version | Bytes | SHA-256 |
 | --- | --- | --- | --- |
 | `selfie_segmenter.tflite` | float16/1 | 249,537 | `191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b` |
+| `selfie_segmenter_landscape.tflite` | float16/1 | 250,177 | `490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e` |
 | `face_landmarker.task` | float16/1 | 3,758,596 | `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` |
 
 - Selfie segmenter:
   https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
   Card: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square
+- Selfie segmenter, landscape:
+  https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite
 - Face landmarker (BlazeFace short range, Face Mesh V2, Blendshape V2):
   https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
   Cards: https://huggingface.co/litert-community/MediaPipe-FaceLandmarker

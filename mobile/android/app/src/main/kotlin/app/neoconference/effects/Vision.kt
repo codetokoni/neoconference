@@ -27,8 +27,14 @@ internal interface FaceFinder {
     fun close()
 }
 
+/** Finds every face there is, to tell a person from a thing. */
+internal interface WhoFinder {
+    fun find(picture: Bitmap): List<FaceAt>
+    fun close()
+}
+
 /**
- * Where the models come from. Both run on this phone's processor, from files
+ * Where the models come from. All run on this phone's processor, from files
  * inside the app (assets/effects; sources and licences in
  * mobile/THIRD_PARTY_EFFECTS.md), and are only opened when an effect needs
  * them.
@@ -36,6 +42,7 @@ internal interface FaceFinder {
 internal interface Finders {
     fun person(): PersonFinder
     fun face(): FaceFinder
+    fun who(): WhoFinder
 }
 
 internal class MediaPipeFinders(private val context: Context) : Finders {
@@ -43,18 +50,23 @@ internal class MediaPipeFinders(private val context: Context) : Finders {
         BaseOptions.builder().setModelAssetPath("effects/$file").setDelegate(Delegate.CPU).build()
 
     override fun person(): PersonFinder {
-        val segmenter = ImageSegmenter.createFromOptions(
+        fun open(model: String) = ImageSegmenter.createFromOptions(
             context,
             ImageSegmenter.ImageSegmenterOptions.builder()
-                .setBaseOptions(base("selfie_segmenter.tflite"))
+                .setBaseOptions(base(model))
                 .setRunningMode(RunningMode.VIDEO)
                 .setOutputConfidenceMasks(true)
                 .setOutputCategoryMask(false)
                 .build(),
         )
+        // A picture wider than it is high has its own: surer of what is a
+        // person, and quicker. Opened when a phone is first turned that way.
+        val square = lazy { open("selfie_segmenter.tflite") }
+        val wide = lazy { open("selfie_segmenter_landscape.tflite") }
         return object : PersonFinder {
             override fun find(picture: Bitmap, timeMs: Long): PersonMask? {
-                val result = segmenter.segmentForVideo(BitmapImageBuilder(picture).build(), timeMs)
+                val segmenter = if (picture.width > picture.height) wide else square
+                val result = segmenter.value.segmentForVideo(BitmapImageBuilder(picture).build(), timeMs)
                 val mask = result.confidenceMasks().orElse(null)?.lastOrNull() ?: return null
                 val floats = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer()
                 val values = FloatArray(mask.width * mask.height)
@@ -63,7 +75,10 @@ internal class MediaPipeFinders(private val context: Context) : Finders {
                 return PersonMask(mask.width, mask.height, values)
             }
 
-            override fun close() = segmenter.close()
+            override fun close() {
+                if (square.isInitialized()) square.value.close()
+                if (wide.isInitialized()) wide.value.close()
+            }
         }
     }
 
@@ -95,6 +110,34 @@ internal class MediaPipeFinders(private val context: Context) : Finders {
                     out[i * 3 + 2] = p.z()
                 }
                 return out
+            }
+
+            override fun close() = landmarker.close()
+        }
+    }
+
+    override fun who(): WhoFinder {
+        val landmarker = FaceLandmarker.createFromOptions(
+            context,
+            FaceLandmarker.FaceLandmarkerOptions.builder()
+                .setBaseOptions(base("face_landmarker.task"))
+                .setRunningMode(RunningMode.IMAGE)
+                .setNumFaces(4)
+                .setMinFaceDetectionConfidence(0.5f)
+                .setMinFacePresenceConfidence(0.5f)
+                .setOutputFaceBlendshapes(false)
+                .setOutputFacialTransformationMatrixes(false)
+                .build(),
+        )
+        return object : WhoFinder {
+            override fun find(picture: Bitmap): List<FaceAt> {
+                val w = picture.width.toDouble()
+                val h = picture.height.toDouble()
+                return landmarker.detect(BitmapImageBuilder(picture).build()).faceLandmarks().map { f ->
+                    // By the nose; forehead to chin is how tall it is.
+                    val tall = kotlin.math.hypot((f[152].x() - f[10].x()) * w, (f[152].y() - f[10].y()) * h)
+                    FaceAt.of(f[1].x().toDouble(), f[1].y().toDouble(), tall, w, h)
+                }
             }
 
             override fun close() = landmarker.close()

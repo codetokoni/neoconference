@@ -280,6 +280,13 @@ internal class EffectsEngine(
     private var mask = 0
     private var lastMask: IntArray? = null
     private var lastMaskAt = 0L
+    private val people = People()
+    /** The faces last seen anywhere in the picture, and when. */
+    private class Who(val faces: List<FaceAt>, val at: Long)
+    @Volatile private var who: Who? = null
+    /** When the finder of those was last asked; 0 once it has answered. */
+    @Volatile private var whoAskedAt = 0L
+    private var lastWhoAt = 0L
     private var face: FaceShape? = null
     private var faceSeen = false
     private var faceShown = 0f
@@ -321,6 +328,10 @@ internal class EffectsEngine(
         jobs.clear()
         shot = null
         lastMask = null
+        people.reset()
+        who = null
+        // What is still being looked at is from before.
+        whoAskedAt = 0L
         face = null
         faceSeen = false
         faceShown = 0f
@@ -367,7 +378,7 @@ internal class EffectsEngine(
             val pic = c.painter.picture(frame, q.maxHeight)
             val j = Job(++ids, pic, geometry, now)
             if (wantPerson && personWorker.usable) {
-                val b = c.painter.small(pic, 256, 256, personSpare.removeLastOrNull())
+                val b = c.painter.small(pic, 256, if (pic.w > pic.h) 144 else 256, personSpare.removeLastOrNull())
                 j.forPerson = b
                 j.person = Finding.waiting()
                 personWorker.submit { finder, time -> finder.find(b, time) }.onResult { value, failed ->
@@ -385,6 +396,7 @@ internal class EffectsEngine(
                     j.face = Finding(true, value, asked = true, failed = failed)
                 }
             }
+            if (wantPerson) lookForWho(c, pic, now)
             jobs += j
         }
 
@@ -446,6 +458,27 @@ internal class EffectsEngine(
         }
         c.gl.release(live)
         return out
+    }
+
+    /** Twice a second while there is something which only a face tells from a person. No picture waits for it. */
+    private fun lookForWho(c: Core, pic: Tex, now: Long) {
+        if (whoAskedAt != 0L) {
+            if (now - whoAskedAt < if (whoWorker.answered) STALL_MS else OPENING_MS) return
+            whoWorker.stuck(now)
+            whoAskedAt = 0L
+        }
+        if (!people.asking || !whoWorker.usable || now - lastWhoAt < WHO_EVERY_MS) return
+        lastWhoAt = now
+        whoAskedAt = now
+        val k = minOf(1f, 480f / maxOf(pic.w, pic.h))
+        val b = c.painter.small(pic, maxOf(2, (pic.w * k).toInt()), maxOf(2, (pic.h * k).toInt()), null)
+        whoWorker.submit { finder, _ -> finder.find(b) }.onResult { value, _ ->
+            // Not an answer to a question long given up.
+            if (whoAskedAt == now) {
+                if (value != null) who = Who(value, now)
+                whoAskedAt = 0L
+            }
+        }
     }
 
     /** Other contexts read what was drawn next; it must be complete by then. */
@@ -510,10 +543,12 @@ internal class EffectsEngine(
         return sum / m.values.size <= EVERYTHING
     }
 
-    /** Small patches dropped and the edge steadied, for the picture taken at [at]. */
+    /** Only people left in it and the edge steadied, for the picture taken at [at]. */
     private fun tidy(m: PersonMask, at: Long): ByteArray {
         val next = IntArray(m.values.size) { (m.values[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt() }
-        Outline.dropPatches(next, m.w, m.h)
+        // Without a finder nobody can be told from a thing, and all stay.
+        val faces = if (!whoWorker.usable) null else who?.takeIf { at - it.at < WHO_KEEP_MS }?.faces.orEmpty()
+        people.keep(next, m.w, m.h, faces, at.toDouble())
         lastMask?.takeIf { at - lastMaskAt < 200 }?.let { Outline.steady(next, it) }
         lastMask = next
         lastMaskAt = at
@@ -629,11 +664,13 @@ internal class EffectsEngine(
 
     private val personWorker = Worker<PersonFinder, PersonMask>("neo-effects-person", finders::person, PersonFinder::close)
     private val faceWorker = Worker<FaceFinder, FloatArray>("neo-effects-face", finders::face, FaceFinder::close)
+    private val whoWorker = Worker<WhoFinder, List<FaceAt>>("neo-effects-who", finders::who, WhoFinder::close)
 
     fun retry() {
         synchronized(lock) {
             personWorker.reset()
             faceWorker.reset()
+            letGoOfWho()
             forgetPictures()
             graphicsErrors = 0
             core?.painter?.forgetBroken()
@@ -680,7 +717,7 @@ internal class EffectsEngine(
         // A camera that is off is not waited for: its next frame wakes this.
         val wanted = (applied.any || preview != null) && (current?.let { now - it.lastFrameAt < IDLE_MS } ?: false)
         synchronized(clock) {
-            if (!wanted && core == null && taps.all { it.held == null } && !personWorker.active && !faceWorker.active) {
+            if (!wanted && core == null && taps.all { it.held == null } && !personWorker.active && !faceWorker.active && !whoWorker.active) {
                 ticking = false
                 return
             }
@@ -690,6 +727,16 @@ internal class EffectsEngine(
         // A camera that is off, or everything switched off: give the memory
         // back, but not in the moment between two cameras.
         if (now - lastNeeded > IDLE_MS) release()
+        // Nothing beside the person for a while: nobody to tell from a thing.
+        synchronized(lock) {
+            if (whoWorker.active && whoWorker.usable && whoAskedAt == 0L && pace() - lastWhoAt > IDLE_MS) letGoOfWho()
+        }
+    }
+
+    private fun letGoOfWho() {
+        whoWorker.reset()
+        whoAskedAt = 0L
+        lastWhoAt = 0L
     }
 
     private fun speed() = "drawing %.0f ms, finding %.0f ms, camera every %.0f ms, missed %.0f%%"
@@ -751,6 +798,7 @@ internal class EffectsEngine(
             dropCore()
             personWorker.reset()
             faceWorker.reset()
+            letGoOfWho()
             frameMs = 0f
             analysisMs = 0f
             missed.clear()
@@ -758,7 +806,7 @@ internal class EffectsEngine(
     }
 
     /** For the leak check. */
-    val resting: Boolean get() = synchronized(lock) { core == null && !personWorker.active && !faceWorker.active }
+    val resting: Boolean get() = synchronized(lock) { core == null && !personWorker.active && !faceWorker.active && !whoWorker.active }
 
     fun shutdown() {
         preview = null
@@ -778,6 +826,9 @@ internal class EffectsEngine(
         const val STALE_PERSON_MS = 2000L
         /** Long enough that a slow phone's makeup does not come and go. */
         const val STALE_FACE_MS = 1200L
+        /** How often to look for who is there, and how long the answer holds. */
+        const val WHO_EVERY_MS = 500L
+        const val WHO_KEEP_MS = 1200L
         /** One answer taking this long means it is stuck, not slow. */
         const val STALL_MS = 6000L
         /** The first one also reads the model and sets the library up. */

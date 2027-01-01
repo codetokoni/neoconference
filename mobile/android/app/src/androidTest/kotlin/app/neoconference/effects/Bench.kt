@@ -280,8 +280,14 @@ internal class BlueFinder(private val delay: Long = 0, private val instead: (() 
 internal class FakeFinders(
     var makePerson: () -> PersonFinder = { BlueFinder() },
     var makeFace: () -> FaceFinder = { error("no face finder in this test") },
+    /** The faces seen anywhere in the picture; for telling a person from a thing. */
+    @Volatile var who: () -> List<FaceAt> = { emptyList() },
 ) : Finders {
     var opened = 0
     override fun person(): PersonFinder { opened++; return makePerson() }
     override fun face(): FaceFinder { opened++; return makeFace() }
+    override fun who() = object : WhoFinder {
+        override fun find(picture: Bitmap) = who.invoke()
+        override fun close() {}
+    }
 }
