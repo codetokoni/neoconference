@@ -17,6 +17,10 @@ const BRAND_ICONS = {
 };
 
 /** @type {import('next').NextConfig} */
+const CHRISTMAS_FILES = ["./assets/christmas/**/*"];
+// The kit loads the canvas itself, out of the bundler's sight.
+const NEW_YEAR_FILES = ["./assets/new-year-2027/**/*", "./node_modules/@napi-rs/canvas*/**/*"];
+
 const nextConfig = {
     async redirects() {
           if (!LINGUA) return [];
@@ -40,12 +44,16 @@ const nextConfig = {
           ignoreBuildErrors: false,
     },
     experimental: {
-      // Christmas cards are drawn with a native canvas from files in
-      // assets/christmas (src/lib/comms/christmas/render.ts): neither can be
-      // bundled, so both are shipped with the routes that draw.
+      // Greeting cards are drawn with a native canvas from files in
+      // assets/christmas and assets/new-year-2027 (src/lib/comms/greetings):
+      // neither can be bundled, so both are shipped with the routes that draw.
       serverComponentsExternalPackages: ["@napi-rs/canvas"],
       outputFileTracingIncludes: Object.fromEntries(
-        ["/api/cron/comms", "/api/internal/dispatch", "/api/admin/comms/christmas", "/api/admin/comms/christmas/sample"].map((r) => [r, ["./assets/christmas/**/*"]]),
+        [
+          ...["/api/cron/comms", "/api/internal/dispatch"].map((r) => [r, [...CHRISTMAS_FILES, ...NEW_YEAR_FILES]]),
+          ...["/api/admin/comms/christmas", "/api/admin/comms/christmas/sample"].map((r) => [r, CHRISTMAS_FILES]),
+          ...["/api/admin/comms/new-year", "/api/admin/comms/new-year/sample"].map((r) => [r, NEW_YEAR_FILES]),
+        ],
       ),
           // Codespaces forwarded host - update if the Codespace is rebuilt
       serverActions: {

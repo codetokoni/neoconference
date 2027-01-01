@@ -71,8 +71,9 @@ const t = async (name: string, fn: () => Promise<void> | void) => {
 async function main() {
   const mfa = await import("../admin/mfa");
   const audit = await import("../admin/audit");
-  const x = await import("../comms/christmas/campaign");
-  const cards = await import("../comms/christmas/cards");
+  const { christmas, ...season } = await import("../comms/christmas/campaign");
+  const x = { ...season, ...christmas, runChristmas: christmas.run, purgeChristmas: christmas.purge };
+  const cards = christmas.cards;
   const core = await import("../comms/christmas/core");
   const prefs = await import("../comms/prefs");
   const sends = await import("../comms/sends");
