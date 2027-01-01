@@ -1,7 +1,7 @@
 # Why this copy exists
 
 This is flutter_webrtc 1.6.2+hotfix.3 from pub.dev (without `example/`), with
-two fixes added.
+four changes.
 
 ## 1. The app closed while joining
 
@@ -71,11 +71,27 @@ Changed files:
 The app's side is `EffectsChannel.kt` in
 `mobile/android/app/src/main/kotlin/app/neoconference/effects/`.
 
+## 4. Somebody who joined saw black until the shared screen moved
+
+Ours; not from upstream. Android gives a picture of the screen only when
+something on it changes, and a newcomer needs one to start from. With a still
+screen that took 31 seconds in a test: until the clock changed.
+
+Now the last picture is sent again every second while nothing moves, with the
+time it is sent.
+
+Changed files:
+
+- `android/src/main/java/com/cloudwebrtc/webrtc/StillScreen.java` (new)
+- `android/src/main/java/com/cloudwebrtc/webrtc/OrientationAwareScreenCapturer.java`
+
+`StillScreenTest` in `mobile/android/app/src/androidTest` shows what it does.
+
 ## When to delete this folder
 
 Delete it, and the `dependency_overrides` entry in `mobile/pubspec.yaml`, once
 livekit_client depends on flutter_webrtc 1.8.0 or later (fix 1) **and** that
 version also reports a capture ended by Android (fix 2). Check the second one:
-with only the first, screen shares freeze again. Change 3 has no upstream
+with only the first, screen shares freeze again. Changes 3 and 4 have no upstream
 version: without it Video Effects need another way to reach a camera track
 before it is sent.

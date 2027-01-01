@@ -228,6 +228,13 @@ void main() {
     expect(src, contains('prepare: MeetingPresence.instance.beginScreenShare,'));
     expect(src, contains('release: MeetingPresence.instance.endScreenShare,'));
     expect(src, contains('await Helper.requestCapturePermission(fullScreenOnly: true)'));
+    // A screen on which nothing moves: StillScreenTest shows what it does.
+    expect(
+      File(
+        'third_party/flutter_webrtc/android/src/main/java/com/cloudwebrtc/webrtc/OrientationAwareScreenCapturer.java',
+      ).readAsStringSync(),
+      allOf(contains('startListening(stillScreen);'), contains('stillScreen.start();'), contains('stillScreen.stop();')),
+    );
     // The camera of a covered presenter: tool/share_camera_check.sh shows it.
     expect(
       File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
