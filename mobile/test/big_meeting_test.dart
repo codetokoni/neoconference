@@ -57,6 +57,34 @@ void main() {
       expect(on(receivePlan(many, shown: {for (final c in many) c.identity})), hasLength(maxVideo));
     });
 
+    group('the camera of whoever is presenting', () {
+      final crowd = [
+        for (var i = 0; i < 700; i++) ...[mic('p$i', muted: i >= 60), cam('p$i')],
+      ];
+      const share = PubInfo(key: 'p650/share', identity: 'p650', audio: false, source: PubSource.screenShare, muted: false);
+      // More tiles built than cameras allowed, Hosts among them.
+      final tiles = {for (var i = 0; i < 40; i++) 'p$i'};
+      final staff = {for (var i = 0; i < 30; i++) 'p$i'};
+
+      test('is received in a meeting of 700 with no tile yet, inside the same caps', () {
+        final before = receivePlan([...crowd, share], shown: tiles, priority: staff);
+        final plan = receivePlan([...crowd, share], shown: tiles, priority: staff, presenters: {'p650'});
+        List<String> cams(Map<String, bool> p) => on(p).where((k) => k.endsWith('/cam')).toList();
+        List<String> mics(Map<String, bool> p) => on(p).where((k) => k.endsWith('/mic')).toList();
+        expect(plan['p650/cam'], isTrue);
+        expect(plan['p650/share'], isTrue);
+        expect(cams(plan), hasLength(maxVideo));
+        expect(cams(before), hasLength(maxVideo));
+        expect(before['p650/cam'], isFalse);
+        expect(mics(plan), mics(before), reason: 'watching a screen changes no microphone');
+        expect(mics(plan), hasLength(maxAudio));
+      });
+
+      test('only theirs: the rest still need a tile', () {
+        expect(on(receivePlan([cam('a'), cam('b'), cam('c')], shown: {'a'}, presenters: {'b'})), ['a/cam', 'b/cam']);
+      });
+    });
+
     test("the token's answer is read safely: anything unexpected is receive-all, not muted", () {
       final m = ReceiveMode.of({'receive': 'selective', 'joinMuted': true});
       expect([m.selective, m.joinMuted], [true, true]);

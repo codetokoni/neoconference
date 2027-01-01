@@ -82,6 +82,7 @@ The room tests need a LiveKit server on this computer
 | `npx tsx tests/unit/room-soak.manual.ts 10` | a ten-minute share in a real room |
 | `npx tsx tests/unit/effects-firefox.manual.ts` | the effects in Firefox |
 | `mobile/tool/effects_device_test.sh emulator-5554` | the effects on an Android emulator |
+| `mobile/tool/share_camera_check.sh emulator-5554` | the camera goes on while another app is shared, and stops with the share |
 
 `npm run test:e2e` goes to the live site unless `PLAYWRIGHT_BASE_URL` is set.
 A local site also asks the live media server for its stream list unless

@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import '../design/brand.dart';
 import '../design/components.dart';
 import '../design/tokens.dart';
+import '../meetings/presenter_view.dart';
 import '../meetings/room_view.dart';
 import '../room/big_meeting.dart';
+import 'presenter_stage.dart';
 
 /// The live meeting.
 ///
@@ -23,10 +25,15 @@ class MeetingStage extends StatefulWidget {
     required this.room,
     required this.actions,
     this.captions,
+    this.memory,
   });
 
   final RoomView room;
   final RoomActions actions;
+
+  /// What this viewer chose to look at. The meeting passes its own, which
+  /// outlives this widget; without one the choices last as long as it does.
+  final StageMemory? memory;
 
   /// The caption strip, when there is one.
   ///
@@ -40,8 +47,34 @@ class MeetingStage extends StatefulWidget {
 }
 
 class _MeetingStageState extends State<MeetingStage> {
-  RoomLayout _layout = RoomLayout.speaker;
+  late StageMemory _memory = widget.memory ?? StageMemory();
   bool _chromeVisible = true;
+
+  void _chosen() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _memory
+      ..follow(widget.room)
+      ..addListener(_chosen);
+  }
+
+  @override
+  void didUpdateWidget(MeetingStage old) {
+    super.didUpdateWidget(old);
+    if (widget.memory != null && widget.memory != _memory) {
+      _memory.removeListener(_chosen);
+      _memory = widget.memory!..addListener(_chosen);
+    }
+    _memory.follow(widget.room);
+  }
+
+  @override
+  void dispose() {
+    _memory.removeListener(_chosen);
+    super.dispose();
+  }
 
   // A tap anywhere on the stage brings hidden controls back. It is read
   // from the raw pointer, not a tap recogniser: LiveKit wraps this phone's
@@ -54,20 +87,18 @@ class _MeetingStageState extends State<MeetingStage> {
 
   /// What is on the screen: a pin always shows the speaker view.
   RoomLayout get _shown =>
-      widget.room.pinned != null ? RoomLayout.speaker : _layout;
+      widget.room.pinned != null ? RoomLayout.speaker : _memory.layout;
 
   void _toggleLayout() {
-    setState(() {
-      if (widget.room.pinned != null) {
-        // The grid button while someone is pinned used to flip a hidden
-        // setting and change nothing (the pin kept the speaker view).
-        // Asking for the grid means letting the pin go.
-        widget.actions.unpin?.call();
-        _layout = RoomLayout.grid;
-      } else {
-        _layout = _layout == RoomLayout.speaker ? RoomLayout.grid : RoomLayout.speaker;
-      }
-    });
+    if (widget.room.pinned != null) {
+      // The grid button while someone is pinned used to flip a hidden
+      // setting and change nothing (the pin kept the speaker view).
+      // Asking for the grid means letting the pin go.
+      widget.actions.unpin?.call();
+      _memory.choose(RoomLayout.grid);
+    } else {
+      _memory.choose(_memory.layout == RoomLayout.speaker ? RoomLayout.grid : RoomLayout.speaker);
+    }
   }
 
   void _onPointerDown(PointerDownEvent e) {
@@ -103,6 +134,9 @@ class _MeetingStageState extends State<MeetingStage> {
     // video reads better against black — and that decision belongs to
     // whoever wraps this, not here.
     final room = widget.room;
+    // The header counts everyone; the stage may leave this person out of
+    // their own screen, and shows the share this viewer is watching.
+    final stage = room.onStage(_memory.shareId);
     final size = MediaQuery.sizeOf(context);
     // A phone held sideways has little height: the bars get thinner so the
     // video keeps most of it.
@@ -153,6 +187,9 @@ class _MeetingStageState extends State<MeetingStage> {
                   onClose: widget.actions.dismissCallEnded,
                 ),
               ),
+            // Not in a _Slide: whoever is sharing always sees that they are.
+            if (room.screenSharing)
+              PresenterBar(room: room, actions: widget.actions, memory: _memory),
             Expanded(
               child: Listener(
                 behavior: HitTestBehavior.translucent,
@@ -161,9 +198,9 @@ class _MeetingStageState extends State<MeetingStage> {
                 child: GestureDetector(
                   onTap: _onStageTap,
                   behavior: HitTestBehavior.opaque,
-                  child: room.people.isEmpty
+                  child: stage.people.isEmpty
                       ? const _Alone()
-                      : _withPinnedRow(room, compact, shown),
+                      : _withPinnedRow(stage, compact, shown),
                 ),
               ),
             ),
@@ -212,24 +249,59 @@ class _MeetingStageState extends State<MeetingStage> {
     final main = rowShown ? room.mainArea : room;
     // Pinning someone means seeing them large: the grid gives way to the
     // speaker view while a pin lasts.
-    final stage = shown == RoomLayout.speaker
-        ? _SpeakerView(
-            room: main,
-            onPerson: widget.actions.openPersonMenu,
-            onUnpin: widget.actions.unpin,
-          )
-        : _GridView(room: main, onPerson: widget.actions.openPersonMenu);
-    if (!rowShown) return stage;
+    final stage = shown != RoomLayout.speaker
+        ? _GridView(room: main, onPerson: widget.actions.openPersonMenu)
+        : room.shareOnStage
+            ? PresenterStage(
+                key: ValueKey('focus:${main.focus!.id}'),
+                room: main,
+                memory: _memory,
+                controls: _chromeVisible,
+                onPerson: widget.actions.openPersonMenu,
+                onUnpin: widget.actions.unpin,
+              )
+            : _SpeakerView(
+                room: main,
+                onPerson: widget.actions.openPersonMenu,
+                onUnpin: widget.actions.unpin,
+              );
+    // In the gallery during a share: the way back to it.
+    final back = shown != RoomLayout.speaker && room.shareOnStage && _chromeVisible;
+    if (!rowShown && !back) return stage;
+    final sharer = room.focus;
     return Column(
       children: [
-        PinnedRow(
-          people: room.rolePinned,
-          compact: compact,
-          onPerson: widget.actions.openPersonMenu,
-        ),
+        if (rowShown)
+          PinnedRow(
+            people: room.rolePinned,
+            compact: compact,
+            onPerson: widget.actions.openPersonMenu,
+          ),
+        if (back)
+          Padding(
+            padding: const EdgeInsets.only(top: NeoSpace.sm),
+            child: ActionChip(
+              avatar: const Icon(Icons.screen_share_rounded, size: 16),
+              label: Text('${sharer!.isMe ? 'You are' : '${sharer.name} is'} sharing · Show'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _memory.choose(RoomLayout.speaker),
+            ),
+          ),
         Expanded(child: stage),
       ],
     );
+  }
+
+  /// Share, or stop. Someone whose camera is off is asked whether it should
+  /// come on with the share; it never does by itself. While it is locked
+  /// there is nothing to ask: the controller says why.
+  void _toggleShare() {
+    final room = widget.room, actions = widget.actions;
+    if (room.screenSharing || room.cameraOn || room.camLocked || actions.shareWithCamera == null) {
+      actions.toggleScreenShare!();
+    } else {
+      askHowToShare(context, actions);
+    }
   }
 
   /// Everything beyond the five essentials.
@@ -294,7 +366,17 @@ class _MeetingStageState extends State<MeetingStage> {
                     : const Text('Android asks for consent first'),
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  actions.toggleScreenShare!();
+                  _toggleShare();
+                },
+              ),
+            if (actions.toggleHideSelf != null)
+              ListTile(
+                leading: Icon(room.hideSelf ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                title: Text(room.hideSelf ? 'Show me' : 'Hide me'),
+                subtitle: const Text('Only on your screen; others still see you'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  actions.toggleHideSelf!();
                 },
               ),
             if (actions.switchCamera != null && room.cameraOn)
@@ -657,12 +739,7 @@ class _SpeakerView extends StatelessWidget {
           // menu and its raised hand, under the phone-call banner.
           Padding(
             padding: const EdgeInsets.only(top: NeoSpace.sm),
-            child: ActionChip(
-              avatar: const Icon(Icons.push_pin_rounded, size: 16),
-              label: const Text('Pinned · tap to unpin'),
-              visualDensity: VisualDensity.compact,
-              onPressed: onUnpin,
-            ),
+            child: UnpinChip(onUnpin: onUnpin),
           ),
         Expanded(
           child: Padding(
@@ -679,27 +756,13 @@ class _SpeakerView extends StatelessWidget {
     );
     if (others.isEmpty) return big;
 
-    Widget strip(Axis axis) => ListView.separated(
-          scrollDirection: axis,
+    Widget strip(Axis axis) => Filmstrip(
+          people: others,
+          axis: axis,
+          onPerson: onPerson,
           padding: axis == Axis.horizontal
               ? const EdgeInsets.symmetric(horizontal: NeoSpace.md)
               : const EdgeInsets.fromLTRB(0, NeoSpace.md, NeoSpace.md, NeoSpace.md),
-          itemCount: others.length,
-          // Each tile follows its person when the strip reorders (a new
-          // speaker moves to the big tile), so a hold or a menu tap lands
-          // on the person it started on, not on whoever slid into the slot.
-          findItemIndexCallback: (key) {
-            final id = (key as ValueKey<String>).value;
-            final i = others.indexWhere((o) => o.id == id);
-            return i < 0 ? null : i;
-          },
-          separatorBuilder: (_, _) => const SizedBox(width: NeoSpace.sm, height: NeoSpace.sm),
-          itemBuilder: (context, i) => SizedBox(
-            key: ValueKey(others[i].id),
-            width: 128,
-            height: 96,
-            child: ParticipantTile(person: others[i], onLongPress: onPerson),
-          ),
         );
 
     return LayoutBuilder(
@@ -724,6 +787,58 @@ class _SpeakerView extends StatelessWidget {
       },
     );
   }
+}
+
+/// Says why this person stays put, and lets them go.
+class UnpinChip extends StatelessWidget {
+  const UnpinChip({super.key, this.onUnpin});
+  final VoidCallback? onUnpin;
+
+  @override
+  Widget build(BuildContext context) => ActionChip(
+        avatar: const Icon(Icons.push_pin_rounded, size: 16),
+        label: const Text('Pinned · tap to unpin'),
+        visualDensity: VisualDensity.compact,
+        onPressed: onUnpin,
+      );
+}
+
+/// Everyone but the big tile, in a row or a column beside it.
+class Filmstrip extends StatelessWidget {
+  const Filmstrip({
+    super.key,
+    required this.people,
+    required this.axis,
+    this.padding = EdgeInsets.zero,
+    this.onPerson,
+  });
+
+  final List<PersonView> people;
+  final Axis axis;
+  final EdgeInsets padding;
+  final void Function(PersonView person)? onPerson;
+
+  @override
+  Widget build(BuildContext context) => ListView.separated(
+        scrollDirection: axis,
+        padding: padding,
+        itemCount: people.length,
+        // Each tile follows its person when the strip reorders (a new
+        // speaker moves to the big tile), so a hold or a menu tap lands
+        // on the person it started on, not on whoever slid into the slot.
+        findItemIndexCallback: (key) {
+          final id = (key as ValueKey<String>).value;
+          final i = people.indexWhere((o) => o.id == id);
+          return i < 0 ? null : i;
+        },
+        separatorBuilder: (_, _) => const SizedBox(width: NeoSpace.sm, height: NeoSpace.sm),
+        itemBuilder: (context, i) => SizedBox(
+          key: ValueKey(people[i].id),
+          width: 128,
+          height: 96,
+          child: ParticipantTile(person: people[i], onLongPress: onPerson),
+        ),
+      );
 }
 
 class _GridView extends StatelessWidget {
@@ -832,11 +947,25 @@ class ParticipantTile extends StatelessWidget {
     super.key,
     required this.person,
     this.large = false,
+    this.inWindow = false,
+    this.centerName = false,
+    this.radius,
     this.onLongPress,
   });
 
   final PersonView person;
   final bool large;
+
+  /// The presenter's face beside their screen: only the face and the name.
+  /// The rest is in the line above, and taps belong to the window around it
+  /// (LiveKit's view of this phone's own camera takes them otherwise).
+  final bool inWindow;
+
+  /// The name in the middle, for a circle that cuts the corners off.
+  final bool centerName;
+
+  /// The corners, when not a tile's own.
+  final double? radius;
 
   /// Hold a tile for that person's host actions — the web's tile menu.
   /// Never for this device's own tile: its controls are the bar below.
@@ -853,14 +982,14 @@ class ParticipantTile extends StatelessWidget {
     final video = person.video;
     final hold = onLongPress;
     final roleLabel = person.roleLabel;
-    final menu = hold != null && !person.isMe;
+    final menu = hold != null && !person.isMe && !inWindow;
 
     final tile = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: p.surfaceAlt,
         borderRadius:
-            BorderRadius.circular(large ? NeoRadius.lg : NeoRadius.md),
+            BorderRadius.circular(radius ?? (large ? NeoRadius.lg : NeoRadius.md)),
         border: Border.all(
           color: person.speaking ? p.primary : p.border,
           width: person.speaking ? 2 : 1,
@@ -870,11 +999,11 @@ class ParticipantTile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (video != null)
-            video
+            IgnorePointer(ignoring: inWindow, child: video)
           else
             Center(child: NeoAvatar(name: person.name, size: large ? 96 : 44)),
 
-          if (person.sharing || roleLabel != null)
+          if (!inWindow && (person.sharing || roleLabel != null))
             Positioned(
               top: NeoSpace.sm,
               left: NeoSpace.sm,
@@ -929,6 +1058,7 @@ class ParticipantTile extends StatelessWidget {
             right: NeoSpace.sm,
             child: _Chip(
               child: Row(
+                mainAxisAlignment: centerName ? MainAxisAlignment.center : MainAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(

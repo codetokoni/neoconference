@@ -136,12 +136,24 @@ class MeetingService : Service() {
         // and the process died on connect.
         try {
             val type = serviceType()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, type)
+            val camera = cameraType()
+            val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification, type or camera)
+                    type or camera
+                } catch (e: SecurityException) {
+                    // Android may refuse the camera alone, to an app already
+                    // covered. The meeting and the share go on without it.
+                    if (camera == 0) throw e
+                    android.util.Log.w("MeetingService", "no camera while covered", e)
+                    startForeground(NOTIFICATION_ID, notification, type)
+                    type
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification)
+                type
             }
-            onForeground?.invoke(type)
+            onForeground?.invoke(started)
         } catch (e: Exception) {
             onForeground?.invoke(-1)
             // Nothing here is worth losing a meeting over. Give up on
@@ -173,11 +185,27 @@ class MeetingService : Service() {
         return type
     }
 
-    private fun hasRecordAudio(): Boolean =
-        ContextCompat.checkSelfPermission(
-            this,
-            android.Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+    /**
+     * The camera type, for the length of a share.
+     *
+     * Without it Android takes the camera five seconds after another app
+     * covers the meeting, which sharing one app does at once: everybody saw
+     * the presenter's camera frozen. Only while sharing, so that a phone
+     * that is locked, which ends the share, still stops its camera.
+     */
+    private fun cameraType(): Int =
+        if (projecting && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            granted(android.Manifest.permission.CAMERA)
+        ) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        } else {
+            0
+        }
+
+    private fun hasRecordAudio(): Boolean = granted(android.Manifest.permission.RECORD_AUDIO)
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

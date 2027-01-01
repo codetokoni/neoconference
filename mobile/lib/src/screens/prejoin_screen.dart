@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/brand.dart';
 import '../design/components.dart';
 import '../design/tokens.dart';
+import '../effects/effects_preview.dart';
+import '../effects/effects_sheet.dart';
+import '../effects/video_effects.dart';
 import '../meetings/meeting_share.dart';
 import '../meetings/meeting_view.dart';
 import '../room/audio_routes.dart';
@@ -62,10 +67,32 @@ class _PreJoinScreenState extends ConsumerState<PreJoinScreen> {
   bool _mic = false;
   bool _camera = false;
 
+  late final VideoEffects _effects = ref.read(videoEffectsProvider);
+
   @override
   void initState() {
     super.initState();
+    // Asked for as the app opened; once more here, in case that did not work.
+    unawaited(_effects.start().catchError((_) {}));
     _applyDefaults();
+  }
+
+  @override
+  void dispose() {
+    _effects.closePrivateCamera(this);
+    super.dispose();
+  }
+
+  /// The camera is opened only for the preview here; nobody is sent it.
+  Future<void> _showCamera(bool on) async {
+    setState(() => _camera = on);
+    try {
+      await _effects.start();
+      if (!_effects.supported || !mounted) return;
+      await (_camera ? _effects.openPrivateCamera(this) : _effects.closePrivateCamera(this));
+    } catch (_) {
+      // No preview; the meeting's own camera is not affected.
+    }
   }
 
   /// Starts from what Settings says, so someone who turned "join muted"
@@ -76,8 +103,8 @@ class _PreJoinScreenState extends ConsumerState<PreJoinScreen> {
     if (!mounted) return;
     setState(() {
       _mic = !muted;
-      _camera = !cameraOff;
     });
+    if (!cameraOff) unawaited(_showCamera(true));
   }
 
   @override
@@ -102,7 +129,18 @@ class _PreJoinScreenState extends ConsumerState<PreJoinScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: NeoSpace.xl),
                 child: Column(
                   children: [
-                    Expanded(child: _Preview(cameraOn: _camera)),
+                    Expanded(
+                      child: _Preview(
+                        cameraOn: _camera,
+                        effects: _effects,
+                        openCamera: () => _showCamera(true),
+                        openEffects: () => openVideoEffectsSheet(
+                          context,
+                          _effects,
+                          place: (_) => EffectsPlace.beforeJoining,
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: NeoSpace.lg),
                     if (widget.permissionDenied)
                       NeoBanner(
@@ -141,7 +179,7 @@ class _PreJoinScreenState extends ConsumerState<PreJoinScreen> {
                         label: _camera ? 'Camera on' : 'Camera off',
                         active: _camera,
                         enabled: !widget.permissionDenied,
-                        onPressed: () => setState(() => _camera = !_camera),
+                        onPressed: () => _showCamera(!_camera),
                       ),
                       NeoControlButton(
                         icon: audioRouteIcon(
@@ -285,11 +323,64 @@ class _PreJoinScreenState extends ConsumerState<PreJoinScreen> {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.cameraOn});
+  const _Preview({
+    required this.cameraOn,
+    required this.effects,
+    required this.openCamera,
+    required this.openEffects,
+  });
   final bool cameraOn;
+  final VideoEffects effects;
+  final VoidCallback openCamera;
+  final VoidCallback openEffects;
+
+  /// The real camera, where there is one to show. Elsewhere a gradient
+  /// rather than a fake face.
+  Widget _camera(BuildContext context) {
+    final p = NeoTheme.of(context);
+    if (!effects.supported) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              p.primary.withValues(alpha: 0.35),
+              p.accent.withValues(alpha: 0.45),
+            ],
+          ),
+        ),
+      );
+    }
+    return switch (effects.camera) {
+      PrivateCameraState.on => EffectsPreview(effects: effects, mirrored: effects.front),
+      PrivateCameraState.opening => const Center(child: CircularProgressIndicator()),
+      // Off: a meeting opened over this page has taken the camera.
+      PrivateCameraState.failed || PrivateCameraState.off => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(NeoSpace.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (effects.camera == PrivateCameraState.failed)
+                Text(
+                  'Your camera could not be opened. Check that NeoLinguaMeet may use it and that no other app is using it.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              TextButton(onPressed: openCamera, child: const Text('Show my camera')),
+            ],
+          ),
+        ),
+      ),
+    };
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: effects, builder: (context, _) => _picture(context));
+
+  Widget _picture(BuildContext context) {
     final p = NeoTheme.of(context);
     return AnimatedContainer(
       duration: NeoMotion.base,
@@ -305,21 +396,7 @@ class _Preview extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (cameraOn)
-            // The real camera feed replaces this once the preview is wired
-            // to LiveKit's local track; the placeholder is a gradient
-            // rather than a fake face.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    p.primary.withValues(alpha: 0.35),
-                    p.accent.withValues(alpha: 0.45),
-                  ],
-                ),
-              ),
-            )
+            _camera(context)
           else
             Center(
               child: Column(
@@ -342,6 +419,23 @@ class _Preview extends StatelessWidget {
             bottom: NeoSpace.md,
             child: NeoPill('Preview', color: p.info),
           ),
+          if (effects.supported)
+            Positioned(
+              right: NeoSpace.md,
+              bottom: NeoSpace.md,
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, NeoSpace.minTouch),
+                  padding: const EdgeInsets.symmetric(horizontal: NeoSpace.lg),
+                ),
+                onPressed: openEffects,
+                icon: Icon(
+                  effects.applied.any ? Icons.check_circle_rounded : Icons.auto_awesome_outlined,
+                  size: 18,
+                ),
+                label: Text(effects.applied.any ? 'Effects on' : 'Video effects'),
+              ),
+            ),
         ],
       ),
     );

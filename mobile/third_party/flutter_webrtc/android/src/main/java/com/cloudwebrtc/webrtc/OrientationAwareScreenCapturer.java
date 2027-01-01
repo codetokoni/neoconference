@@ -38,6 +38,7 @@ public class OrientationAwareScreenCapturer implements VideoCapturer, VideoSink 
     private VirtualDisplay virtualDisplay;
     private Surface virtualDisplaySurface;
     private SurfaceTextureHelper surfaceTextureHelper;
+    private StillScreen stillScreen;
     private CapturerObserver capturerObserver;
     private long numCapturedFrames = 0;
     private MediaProjection mediaProjection;
@@ -136,7 +137,9 @@ public class OrientationAwareScreenCapturer implements VideoCapturer, VideoSink 
 
         createVirtualDisplay();
         capturerObserver.onCapturerStarted(true);
-        surfaceTextureHelper.startListening(this);
+        stillScreen = new StillScreen(surfaceTextureHelper, this);
+        surfaceTextureHelper.startListening(stillScreen);
+        stillScreen.start();
     }
 
     @Override
@@ -150,6 +153,7 @@ public class OrientationAwareScreenCapturer implements VideoCapturer, VideoSink 
         ThreadUtils.invokeAtFrontUninterruptibly(surfaceTextureHelper.getHandler(), new Runnable() {
             @Override
             public void run() {
+                if (stillScreen != null) stillScreen.stop();
                 surfaceTextureHelper.stopListening();
                 capturerObserver.onCapturerStopped();
                 if (virtualDisplay != null) {

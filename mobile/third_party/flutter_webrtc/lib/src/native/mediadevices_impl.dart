@@ -20,10 +20,20 @@ class MediaDeviceNative extends MediaDevices {
 
   static final MediaDeviceNative instance = MediaDeviceNative._internal();
 
+  /// The video track of the running screen capture (Android).
+  MediaStreamTrack? _screenTrack;
+
   void handleEvent(String event, final Map<dynamic, dynamic> map) async {
     switch (map['event']) {
       case 'onDeviceChange':
         ondevicechange?.call(null);
+        break;
+      case 'onScreenCaptureStopped':
+        final track = _screenTrack;
+        if (track == null || track.id != map['trackId']) break;
+        _screenTrack = null;
+        Helper.screenCaptureStopped = true;
+        track.onEnded?.call();
         break;
     }
   }
@@ -89,6 +99,9 @@ class MediaDeviceNative extends MediaDevices {
       String streamId = response['streamId'];
       var stream = MediaStreamNative(streamId, 'local');
       stream.setMediaTracks(response['audioTracks'], response['videoTracks']);
+      final video = stream.getVideoTracks();
+      _screenTrack = video.isEmpty ? null : video.first;
+      Helper.screenCaptureStopped = false;
       return stream;
     } on PlatformException catch (e) {
       throw 'Unable to getDisplayMedia: ${e.message}';

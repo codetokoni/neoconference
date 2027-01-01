@@ -264,9 +264,11 @@ void main() {
       expect(row, findsNothing);
       // The share moves up by the row's height: it has the whole stage.
       expect(tester.getRect(big).top, lessThanOrEqualTo(bigTopUnderRow - rowHeight + 0.5));
-      // The moderator is in the filmstrip with everyone else.
+      // The moderator is in the filmstrip, before everyone else; the
+      // owner's face has the first place in it, so the last one scrolls in.
+      expect(find.byKey(const ValueKey('olu-camera')), findsOneWidget);
       expect(find.byKey(const ValueKey('mo#1')), findsOneWidget);
-      expect(find.byKey(const ValueKey('ada#1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ada#1'), skipOffstage: false), findsOneWidget);
 
       // A speaker change does not bring the row back or move the share.
       await pump(tester, view([me, const PersonView(id: 'ada#1', name: 'Ada', role: 'attendee', speaking: true), sharing, mo]));

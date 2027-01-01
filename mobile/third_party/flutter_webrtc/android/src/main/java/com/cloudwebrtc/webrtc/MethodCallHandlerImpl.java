@@ -1611,6 +1611,14 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
 
   @Override
   public boolean putLocalTrack(String trackId, LocalTrack track) {
+    // LOCAL_CHANGES.md, 3.
+    final FlutterWebRTCPlugin.CameraTracks cameras = FlutterWebRTCPlugin.cameraTracks;
+    if (cameras != null && track instanceof LocalVideoTrack) {
+      final GetUserMediaImpl.VideoCapturerInfoEx info = getUserMediaImpl.getCapturerInfo(trackId);
+      if (info == null || !info.isScreenCapture) {
+        cameras.onCameraTrack((LocalVideoTrack) track, info != null && info.primaryTrackId != null);
+      }
+    }
     synchronized (localTracks) {
       localTracks.put(trackId, track);
     }

@@ -10,6 +10,7 @@ import '../design/neo_theme.dart';
 import '../design/components.dart';
 import '../design/tokens.dart';
 import '../events/languages.dart';
+import '../meetings/presenter_view.dart' show videoOf;
 import '../meetings/room_view.dart';
 import '../meetings/meeting_share.dart';
 import '../screens/meeting_stage.dart';
@@ -396,7 +397,7 @@ class _Gate extends StatelessWidget {
   }
 }
 
-class _InMeeting extends StatefulWidget {
+class _InMeeting extends ConsumerStatefulWidget {
   const _InMeeting({
     required this.slug,
     required this.title,
@@ -410,10 +411,10 @@ class _InMeeting extends StatefulWidget {
   final RoomController controller;
 
   @override
-  State<_InMeeting> createState() => _InMeetingState();
+  ConsumerState<_InMeeting> createState() => _InMeetingState();
 }
 
-class _InMeetingState extends State<_InMeeting> {
+class _InMeetingState extends ConsumerState<_InMeeting> {
   /// How long this device has been in the meeting.
   ///
   /// Counted here rather than taken from the event's start time: the
@@ -449,7 +450,7 @@ class _InMeetingState extends State<_InMeeting> {
         // In a window a few centimetres wide the control bar is unusable
         // and the filmstrip is a row of smudges. Show the one thing worth
         // seeing: whoever is talking.
-        if (inPip) return PipView(room: view);
+        if (inPip) return PipView(room: view.onStage(controller.stageMemory.shareId));
         return _stage(context, state, controller, room, view);
       },
     );
@@ -466,6 +467,7 @@ class _InMeetingState extends State<_InMeeting> {
       children: [
         MeetingStage(
           room: view,
+          memory: controller.stageMemory,
           captions: (state.translatedCaption ?? state.caption) == null
               ? null
               : CaptionStrip(state: state),
@@ -478,6 +480,9 @@ class _InMeetingState extends State<_InMeeting> {
             toggleHand: controller.toggleHand,
             switchCamera: state.cameraOn ? controller.switchCamera : null,
             toggleScreenShare: controller.toggleScreenShare,
+            shareWithCamera: () => controller.toggleScreenShare(withCamera: true),
+            openVideoEffects: () => openRoomVideoEffects(context, ref, widget.slug),
+            toggleHideSelf: controller.toggleHideSelf,
             react: controller.react,
             enterPip: MeetingPresence.instance.pipAvailable
                 ? MeetingPresence.instance.enterPip
@@ -627,6 +632,7 @@ class _InMeetingState extends State<_InMeeting> {
       onPhoneCall: state.onPhoneCall,
       callEndedMuted: state.callEndedMuted,
       pinnedId: state.pinnedId,
+      hideSelf: state.hideSelf,
       timerLabel: timerLabel(state.timer, manager: state.canManage, now: now),
       timerUrgent: state.timer != null &&
           state.timer!.visibleTo(manager: state.canManage) &&
@@ -646,16 +652,21 @@ class _InMeetingState extends State<_InMeeting> {
     final published = participant.videoTrackPublications.where(
       (p) => p.subscribed && !p.muted && p.track != null,
     );
-    final screen = published
-        .where((p) => p.source == TrackSource.screenShareVideo)
-        .firstOrNull;
-    final publication = screen ?? published.firstOrNull;
+    final (:screen, :camera, :other) = videoOf(
+      published,
+      isScreen: (p) => p.source == TrackSource.screenShareVideo,
+      isCamera: (p) => p.source == TrackSource.camera,
+    );
+    // Hidden from everyone by a moderator: no face on any tile, but their own
+    // phone still shows them theirs, as the web does. A screen they share is
+    // not their face, and stays.
+    final hidden = participant is! LocalParticipant && state.hiddenVideos.contains(participant.identity);
+    final publication = screen ?? (hidden ? null : camera ?? other);
     final track = publication?.track;
-    // Their face as well while the share has the big tile, for the pinned
-    // row (Owner, Hosts, Moderators), which shows the person, not the share.
-    final cameraTrack = screen == null
-        ? null
-        : published.where((p) => p.source == TrackSource.camera).firstOrNull?.track;
+    // Their face as well while they share: beside the share on the stage
+    // (Presenter View), and in the pinned row, which shows the person, not
+    // the share. This participant's own camera or nothing.
+    final cameraTrack = screen == null || hidden ? null : camera?.track;
 
     final name = label ??
         (participant.name.isNotEmpty ? participant.name : participant.identity);
@@ -681,6 +692,8 @@ class _InMeetingState extends State<_InMeeting> {
       camera: cameraTrack is VideoTrack
           ? VideoTrackRenderer(cameraTrack, key: ObjectKey(cameraTrack), fit: VideoViewFit.cover)
           : null,
+      videoHidden: hidden,
+      joinedAt: participant.joinedAt.millisecondsSinceEpoch,
     );
   }
 

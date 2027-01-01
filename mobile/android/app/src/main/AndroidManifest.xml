@@ -142,7 +142,7 @@
         <service
             android:name=".MeetingService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback|microphone|mediaProjection" />
+            android:foregroundServiceType="mediaPlayback|microphone|camera|mediaProjection" />
 
         <!-- Answer and Decline on a call notification
              (flutter_local_notifications delivers them through this). -->

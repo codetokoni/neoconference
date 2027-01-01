@@ -9,6 +9,7 @@ import android.util.Rational
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import app.neoconference.effects.EffectsChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -68,6 +69,9 @@ class MainActivity : FlutterActivity() {
     private val voice: MeetingVoice
         get() = voiceEngine ?: MeetingVoice(this).also { voiceEngine = it }
 
+    /** Video Effects on the outgoing camera. Costs nothing until one is on. */
+    private var effects: EffectsChannel? = null
+
     private companion object {
         const val BLUETOOTH_REQUEST = 8801
         const val PHONE_REQUEST = 8802
@@ -82,6 +86,7 @@ class MainActivity : FlutterActivity() {
         )
         channel = methods
         network.start()
+        effects = EffectsChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
 
         // KingsChat login through the installed KingsChat app. See
         // KingsChatLogin for why this is not the KingsLogin library.
@@ -314,6 +319,12 @@ class MainActivity : FlutterActivity() {
         ) {
             phoneCalls.start()
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        effects?.release()
+        effects = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {

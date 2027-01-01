@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../design/brand.dart';
+import '../effects/effects_sheet.dart';
+import '../effects/video_effects.dart' show videoEffectsProvider;
 import '../meetings/room_view.dart';
 import 'room_controller.dart';
 
@@ -216,6 +218,35 @@ Future<bool> confirmRemove(BuildContext context, String name) async {
   return yes == true;
 }
 
+/// Video effects in the meeting [slug]. Nothing here turns its camera on.
+Future<void> openRoomVideoEffects(BuildContext context, WidgetRef ref, String slug) {
+  final provider = roomControllerProvider(slug);
+  return openVideoEffectsSheet(
+    context,
+    ref.read(videoEffectsProvider),
+    // Read again as the meeting changes: the camera may be turned on, off or
+    // round while the sheet is open.
+    place: (ref) {
+      final state = ref.watch(provider);
+      final me = ref.read(provider.notifier).room.localParticipant;
+      final track = me?.getTrackPublicationBySource(TrackSource.camera)?.track;
+      return EffectsPlace(
+        cameraOn: state.cameraOn,
+        front: track is! LocalVideoTrack || _facesMe(track),
+        sharingScreen: me?.isScreenShareEnabled() ?? false,
+      );
+    },
+  );
+}
+
+/// The front camera, decided as LiveKit decides whether to mirror a tile.
+bool _facesMe(LocalVideoTrack track) {
+  final facing = track.mediaStreamTrack.getSettings()['facingMode'];
+  if (facing != null) return facing == 'user';
+  final options = track.currentOptions;
+  return options is! CameraCaptureOptions || options.cameraPosition == CameraPosition.front;
+}
+
 /// Which camera to use: the ▾ beside Camera on the web.
 ///
 /// Lists every camera LiveKit can see — front, back, and anything plugged
@@ -270,6 +301,19 @@ class CameraSheet extends ConsumerWidget {
                   await controller.selectCamera(camera);
                 },
               ),
+          ListTile(
+            leading: Icon(Icons.auto_awesome_outlined, color: palette.text),
+            title: Text('Video effects', style: TextStyle(color: palette.text)),
+            subtitle: Text(
+              effectsOnLabel(ref.read(videoEffectsProvider)) ?? 'Background, touch up, lenses and more',
+            ),
+            onTap: () {
+              final here = ModalRoute.of(context)!;
+              // Opened from this one, so it has the meeting's colours too.
+              openRoomVideoEffects(context, ref, slug);
+              Navigator.of(context).removeRoute(here);
+            },
+          ),
           const SizedBox(height: 8),
         ],
       ),
