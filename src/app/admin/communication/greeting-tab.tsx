@@ -1,11 +1,11 @@
 "use client";
 
-// Communication → Christmas cards: what will be sent and to how many, what is
-// still missing, tests to named accounts, and the owner's confirmation. While
+// Communication → Christmas cards and New Year 2027: what will be sent and to
+// how many, what is still missing, tests, and the owner's confirmation. While
 // cards are going out this page also sends them (with the scheduler), so
-// leaving it open is faster. See src/lib/comms/christmas/campaign.ts.
+// leaving it open is faster. See src/lib/comms/greetings/engine.ts.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { errorText, fmtNumber, fmtTime, useAdmin } from "../AdminApi";
 import { Badge, Confirm, EmptyLine, Labeled, LoadState, Notice, Panel, StatTile, TableWrap, btn, field } from "../ui";
 
@@ -17,6 +17,7 @@ type DryRun = {
   finishedAt: number | null;
   accounts: number;
   people: number;
+  unreachable?: number;
   eligible: Record<Ch, number>;
   skipped: Record<Ch, Tally>;
   fallbackNames: number;
@@ -37,16 +38,64 @@ type View = {
   warnings: string[];
   environment: string;
   window: { start: number; end: number };
-  words: string;
+  endsAt: number;
+  latestEnd: number;
+  artwork: { revision: string; approved: boolean } | null;
   now: number;
   perHour: Record<Ch, number>;
   from: string | null;
   isOwner: boolean;
-  sample: { subject: string; text: string; kingschat: string };
+  sample: { subject: string; text: string; html: string; contentId: string; kingschat: string } | null;
 };
 type Msg = { kind: "ok" | "err"; text: string };
 
-const API = "/api/admin/comms/christmas";
+type Ui = {
+  api: string;
+  title: string;
+  /** What the owner types, given how many messages that is. */
+  words: (messages: number) => string;
+  intro: string;
+  /** The day, as the schedule form names it. */
+  day: string;
+  over: string;
+  /** Days the owner may keep sending, as [end in ms, label]. One: only the day itself. */
+  lastDays: Array<{ end: number; label: string }>;
+  width: number;
+  height: number;
+  file: string;
+  approvedArtwork?: string;
+};
+const LAGOS = 60 * 60_000;
+
+const CHRISTMAS: Ui = {
+  api: "/api/admin/comms/christmas",
+  title: "Christmas cards 2026",
+  words: () => "SEND CHRISTMAS CARDS",
+  intro: "Everyone with an account gets one card with their name on it, by email and by KingsChat. Cards only go out on 25 December, Lagos time; anything not sent by midnight there is dropped.",
+  day: "25 December",
+  over: "Christmas Day is over in Lagos.",
+  lastDays: [],
+  width: 1200,
+  height: 1350,
+  file: "Christmas_2026_sample.jpg",
+};
+const NEW_YEAR: Ui = {
+  api: "/api/admin/comms/new-year",
+  title: "New Year 2027 cards",
+  words: (n) => `SEND ${n}`,
+  intro: "Everyone with an account gets one card with their name on it, by email and by KingsChat. Sending starts on 1 January, Lagos time. Anything not sent by the last day you choose is dropped.",
+  day: "1 January",
+  over: "1 January is over in Lagos. To send now, choose a later last day.",
+  lastDays: Array.from({ length: 14 }, (_, i) => ({ end: Date.UTC(2027, 0, 1 + i, 23), label: `${1 + i} January 2027` })),
+  width: 1122,
+  height: 1550,
+  file: "NeoLinguaMeet_New_Year_2027_sample.jpg",
+  approvedArtwork: "personalized-v2",
+};
+const UiCtx = createContext<Ui>(CHRISTMAS);
+const useUi = () => useContext(UiCtx);
+export const ChristmasTab = () => <UiCtx.Provider value={CHRISTMAS}><GreetingTab /></UiCtx.Provider>;
+export const NewYearTab = () => <UiCtx.Provider value={NEW_YEAR}><GreetingTab /></UiCtx.Provider>;
 const CHANNELS: Ch[] = ["email", "kingschat"];
 const LABEL: Record<Ch, string> = { email: "Email", kingschat: "KingsChat" };
 const PHASE = { draft: "Draft", scheduled: "Scheduled", sending: "Sending", paused: "Paused", cancelled: "Cancelled", done: "Finished", expired: "Day over" };
@@ -67,6 +116,8 @@ const REASON: Record<string, string> = {
   name_needs_review: "Name the card cannot draw",
 };
 const NEED: Record<string, string> = {
+  artwork_not_approved: "Install the approved personalized-v2 artwork. Until then only previews and tests work",
+  artwork_unreadable: "The card artwork is missing or damaged on the server",
   not_production: "This is not the live site, so only tests can be sent here",
   kc_sender_not_chosen: "Choose the KingsChat account that sends the cards",
   kc_sender_not_connected: "The sending account must sign in with KingsChat again",
@@ -81,15 +132,23 @@ const STOPPED: Record<string, string> = {
 const say = (map: Record<string, string>, key: string) => map[key] ?? key.replace(/_/g, " ");
 const total = (t: Tally) => Object.values(t).reduce((a, b) => a + b, 0);
 
-/** "15:30" on Christmas Day in Lagos (UTC+1). */
+/** "2027-01-01T15:30" typed as Lagos time (UTC+1). */
 const lagosTime = (v: string) => {
-  const m = /^(\d{2}):(\d{2})$/.exec(v);
-  return m ? Date.UTC(2026, 11, 25, Number(m[1]) - 1, Number(m[2])) : null;
+  const at = Date.parse(`${v}:00+01:00`);
+  return Number.isFinite(at) ? at : null;
+};
+/** A time as the schedule field takes it, in Lagos. */
+const lagosField = (ts: number) => new Date(ts + LAGOS).toISOString().slice(0, 16);
+const howLong = (messages: number, perHour: number) => {
+  const m = Math.ceil((messages / perHour) * 60);
+  return m < 90 ? `about ${m} min` : m < 48 * 60 ? `about ${(m / 60).toFixed(1)} hours` : `about ${(m / 1440).toFixed(1)} days`;
 };
 const inLagos = (ts: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" }).format(ts);
 
-export function ChristmasTab() {
-  const { adminFetch } = useAdmin();
+function GreetingTab() {
+  const ui = useUi();
+  const API = ui.api;
+  const { adminFetch, adminDownload } = useAdmin();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<Msg | null>(null);
@@ -100,7 +159,7 @@ export function ChristmasTab() {
     if (!r.ok) return setError(errorText(r));
     setError(null);
     setView(r.data);
-  }, [adminFetch]);
+  }, [adminFetch, API]);
   useEffect(() => {
     load();
   }, [load]);
@@ -116,7 +175,7 @@ export function ChristmasTab() {
       setBusy(null);
       return r.ok;
     },
-    [adminFetch, load],
+    [adminFetch, load, API],
   );
 
   // While cards are due, keep sending from here, one slice after another.
@@ -136,7 +195,7 @@ export function ChristmasTab() {
       stop = true;
       clearTimeout(timer);
     };
-  }, [phase, adminFetch, load]);
+  }, [phase, adminFetch, load, API]);
 
   const count = async () => {
     setBusy("dryRun");
@@ -165,13 +224,14 @@ export function ChristmasTab() {
           )}
           <Panel>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-white">Christmas cards 2026</h2>
+              <h2 className="text-sm font-semibold text-white">{ui.title}</h2>
               <Badge tone={TONE[v.phase]}>{PHASE[v.phase]}</Badge>
               {v.environment !== "production" && <Badge tone="amber">{v.environment}</Badge>}
             </div>
             <p className="mt-1 text-sm text-zinc-400">
-              Everyone with an account gets one card with their name on it, by email and by KingsChat. Cards only go out on 25 December, Lagos time; anything not sent by midnight there is dropped.
+              {ui.intro}
               {v.campaign && v.phase === "scheduled" && ` Starts ${inLagos(v.campaign.startsAt)} in Lagos.`}
+              {v.campaign && ui.lastDays.length > 0 && ` Sends until ${inLagos(v.endsAt - 60_000)} in Lagos, with or without this page open.`}
               {v.phase === "draft" && " Nothing is sent until you confirm below."}
             </p>
             {CHANNELS.map((ch) => {
@@ -183,7 +243,23 @@ export function ChristmasTab() {
               ) : null;
             })}
             {v.campaign && <Controls v={v} busy={busy} act={act} />}
+            <button
+              type="button"
+              disabled={!!busy}
+              className={`${btn.ghost} mt-3`}
+              onClick={async () => {
+                const r = await adminDownload(`${API}?report=csv`);
+                if (!r.ok) setMsg({ kind: "err", text: errorText(r) });
+              }}
+            >
+              Download report (CSV)
+            </button>
           </Panel>
+          {ui.approvedArtwork && !v.artwork?.approved && (
+            <Notice kind="err">
+              Sending to everyone is off. {v.artwork ? <>The artwork on the server is “{v.artwork.revision}”, not the approved edition.</> : "The artwork could not be read."} Install “{ui.approvedArtwork}” to send. Previews and tests to yourself work now.
+            </Notice>
+          )}
 
           {v.campaign && <Progress v={v} busy={busy} act={act} />}
           <Preview v={v} />
@@ -237,6 +313,7 @@ function Controls({ v, busy, act }: Part) {
 }
 
 function Progress({ v, busy, act }: Part) {
+  const API = useUi().api;
   const { adminFetch } = useAdmin();
   const [list, setList] = useState<{ ch: Ch; state: "failed" | "unknown"; rows: Array<{ uid: string; reason: string; at: number }> } | null>(null);
   const open = async (ch: Ch, state: "failed" | "unknown") => {
@@ -261,7 +338,7 @@ function Progress({ v, busy, act }: Part) {
               <StatTile label="Not sent to" value={fmtNumber(total(c.skipped))} />
               <StatTile label="Cancelled or expired" value={fmtNumber(c.cancelled + c.expired)} />
             </div>
-            {c.failed > 0 && v.isOwner && v.now < v.window.end && v.phase !== "cancelled" && (
+            {c.failed > 0 && v.isOwner && v.now < v.endsAt && v.phase !== "cancelled" && (
               <button
                 type="button"
                 disabled={!!busy}
@@ -307,47 +384,59 @@ function Progress({ v, busy, act }: Part) {
   );
 }
 
+/** The sample email exactly as sent, with the picture drawn above standing in for the attached one. */
+function emailHtml(v: View, src: string | null, name: string): string {
+  if (!v.sample) return "";
+  const safe = name.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return v.sample.html.split(`cid:${v.sample.contentId}`).join(src ?? "").split("Amara").join(safe);
+}
+
 function Preview({ v }: { v: View }) {
+  const ui = useUi();
+  const API = ui.api;
+  const [shown, setShown] = useState("Amara");
   const [name, setName] = useState("Amara");
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const last = useRef<string | null>(null);
+  const turn = useRef(0);
   const draw = useCallback(async (who: string) => {
-    setError(null);
+    const ask = ++turn.current;
     const res = await fetch(`${API}/sample`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: who }) }).catch(() => null);
+    if (ask !== turn.current) return;
+    setError(null);
     if (!res?.ok) return setError((await res?.json().catch(() => null))?.message ?? "The card could not be drawn.");
-    const next = URL.createObjectURL(await res.blob());
-    if (last.current) URL.revokeObjectURL(last.current);
-    last.current = next;
+    // A data: address, because the email preview's sandbox cannot open a blob.
+    const blob = await res.blob();
+    const next = await new Promise<string>((done) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result));
+      r.readAsDataURL(blob);
+    });
+    if (ask !== turn.current) return; // a newer name is being drawn
     setSrc(next);
-  }, []);
+    setShown(who || "Amara");
+  }, [API]);
+  // Redrawn a moment after typing stops.
   useEffect(() => {
-    draw("Amara");
-    return () => {
-      if (last.current) URL.revokeObjectURL(last.current);
-    };
-  }, [draw]);
+    const t = setTimeout(() => draw(name.trim()), 350);
+    return () => clearTimeout(t);
+  }, [name, draw]);
+  const put = (s: string) => s.split("Amara").join(shown);
   return (
     <Panel>
       <h3 className="text-sm font-semibold text-white">What people get</h3>
       <div className="mt-3 grid gap-4 md:grid-cols-[minmax(0,280px)_1fr]">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {src ? <img src={src} width={1200} height={1350} alt={`Sample card for ${name}`} className="h-auto w-full rounded-lg" /> : <p className="text-sm text-zinc-400">Drawing a sample…</p>}
-          <form
-            className="mt-2 flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              draw(name.trim());
-            }}
-          >
-            <Labeled label="Try a name" className="min-w-0 flex-1">
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={field} />
-            </Labeled>
-            <button type="submit" className={btn.ghost}>
-              Draw
-            </button>
-          </form>
+          {src ? <img src={src} width={ui.width} height={ui.height} alt={`Sample card for ${shown}`} className="h-auto w-full rounded-lg" /> : <p className="text-sm text-zinc-400">Drawing a sample…</p>}
+          <Labeled label="Sample name" className="mt-2">
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={field} />
+          </Labeled>
+          {src && (
+            <a href={src} download={ui.file} className={`${btn.ghost} mt-2 inline-block`}>
+              Download sample card
+            </a>
+          )}
           {error && (
             <p role="alert" className="mt-2 text-sm text-red-300">
               {error}
@@ -358,12 +447,20 @@ function Preview({ v }: { v: View }) {
           <div>
             <h4 className="text-xs font-medium text-zinc-400">Email, with the card in the message</h4>
             <p className="mt-1 text-zinc-300">From: {v.from ?? "not set up"}</p>
-            <p className="text-white">{v.sample.subject}</p>
-            <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-zinc-300">{v.sample.text}</pre>
+            {v.sample && (
+              <>
+                <p className="text-white">{put(v.sample.subject)}</p>
+                <iframe title="Email preview" sandbox="" srcDoc={emailHtml(v, src, shown)} className="mt-2 h-[560px] w-full rounded-lg bg-white" />
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs text-zinc-400">Plain-text version</summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-zinc-300">{put(v.sample.text)}</pre>
+                </details>
+              </>
+            )}
           </div>
           <div>
             <h4 className="text-xs font-medium text-zinc-400">KingsChat, with a private link to the card</h4>
-            <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-zinc-300">{v.sample.kingschat}</pre>
+            <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-zinc-300">{v.sample ? put(v.sample.kingschat) : ""}</pre>
           </div>
         </div>
       </div>
@@ -374,10 +471,6 @@ function Preview({ v }: { v: View }) {
 function Count({ v, busy, onRun }: { v: View; busy: string | null; onRun: () => void }) {
   const d = v.dryRun;
   const reasons = d ? [...new Set([...Object.keys(d.skipped.email), ...Object.keys(d.skipped.kingschat)])] : [];
-  const time = (n: number, ch: Ch) => {
-    const m = Math.ceil((n / v.perHour[ch]) * 60);
-    return m < 90 ? `about ${m} min` : `about ${(m / 60).toFixed(1)} hours`;
-  };
   return (
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -390,10 +483,13 @@ function Count({ v, busy, onRun }: { v: View; busy: string | null; onRun: () => 
       {d && (
         <>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <StatTile label="Accounts read" value={fmtNumber(d.accounts)} hint={d.finishedAt ? `counted ${fmtTime(d.finishedAt)}` : "not finished"} />
+            <StatTile label="Registered accounts" value={fmtNumber(d.accounts)} hint={d.finishedAt ? `counted ${fmtTime(d.finishedAt)}` : "not finished"} />
             <StatTile label="People who get a card" value={fmtNumber(d.people)} tone="green" />
+            <StatTile label="No usable name" value={fmtNumber(d.fallbackNames)} hint="reads “Dear Friend,”" />
+            <StatTile label="Names to review" value={fmtNumber(d.namesNeedingReview)} tone={d.namesNeedingReview ? "amber" : undefined} hint="left out until changed" />
+            {d.unreachable !== undefined && <StatTile label="No email or KingsChat" value={fmtNumber(d.unreachable)} hint="cannot be reached" />}
             {CHANNELS.map((ch) => (
-              <StatTile key={ch} label={LABEL[ch]} value={fmtNumber(d.eligible[ch])} hint={`${time(d.eligible[ch], ch)} with this page open`} />
+              <StatTile key={ch} label={LABEL[ch]} value={fmtNumber(d.eligible[ch])} hint={howLong(d.eligible[ch], v.perHour[ch])} />
             ))}
           </div>
           <p className="mt-3 text-sm text-zinc-300">
@@ -473,6 +569,29 @@ function Setup({ v, busy, act }: Part) {
           </button>
         </form>
       )}
+      {v.isOwner && (
+        <div className="mt-4">
+          <h4 className="text-xs font-medium text-zinc-400">Send a real message marked [Test] to your own account only</h4>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(["email", "kingschat", "both"] as const).map((ch) => (
+              <button
+                key={ch}
+                type="button"
+                disabled={!!busy}
+                className={btn.ghost}
+                onClick={() =>
+                  act("testSelf", { action: "testSelf", channel: ch }, (d) => {
+                    const results = Object.entries(d.results as Record<Ch, string>);
+                    return { kind: results.every(([, r]) => r === "accepted") ? "ok" : "err", text: results.map(([c, r]) => `${LABEL[c as Ch]}: ${say(REASON, r)}`).join(". ") + "." };
+                  })
+                }
+              >
+                Test to me: {ch === "both" ? "both" : LABEL[ch]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {v.isOwner && v.config.testers.length > 0 && (
         <div className="mt-4">
           <h4 className="text-xs font-medium text-zinc-400">Send a real message marked [Test] to a test account</h4>
@@ -507,16 +626,20 @@ function Setup({ v, busy, act }: Part) {
 
 function Send({ v, busy, act }: Part) {
   const [on, setOn] = useState<Record<Ch, boolean>>({ email: true, kingschat: true });
+  const ui = useUi();
   const [time, setTime] = useState("");
+  const [lastDay, setLastDay] = useState(() => (v.now < v.endsAt ? v.endsAt : (ui.lastDays.find((x) => x.end > v.now)?.end ?? v.window.end)));
+  const [dayChosen, setDayChosen] = useState(v.now < v.window.end);
   const [ask, setAsk] = useState<"now" | "later" | null>(null);
   const d = v.dryRun;
   const use = { email: on.email && !v.missing.email.length, kingschat: on.kingschat && !v.missing.kingschat.length };
   const at = time ? lagosTime(time) : null;
-  const over = v.now >= v.window.end;
+  const over = v.now >= (ui.lastDays.length && dayChosen ? lastDay : v.window.end);
   const ready = !!d?.finishedAt && v.dryRunValid && (use.email || use.kingschat) && !over;
   const messages = d ? CHANNELS.reduce((n, ch) => n + (use[ch] ? d.eligible[ch] : 0), 0) : 0;
-  if (v.phase === "sending" || v.phase === "paused")
-    return null;
+  const ends = ui.lastDays.length ? lastDay : v.window.end;
+  const short = d ? CHANNELS.filter((ch) => use[ch] && v.now + (d.eligible[ch] / v.perHour[ch]) * 60 * 60_000 > ends) : [];
+  if (v.phase === "sending" || v.phase === "paused") return null;
   return (
     <Panel>
       <h3 className="text-sm font-semibold text-white">Send to everyone</h3>
@@ -529,13 +652,41 @@ function Send({ v, busy, act }: Part) {
           </label>
         ))}
       </div>
-      {!ready && <p className="mt-2 text-sm text-zinc-400">{over ? "Christmas Day is over in Lagos." : !(use.email || use.kingschat) ? "Finish the setup above first." : "Count recipients first."}</p>}
+      {ui.lastDays.length > 0 && (
+        <Labeled label="Keep sending until the end of (Lagos time)" className="mt-3 max-w-xs">
+          <select
+            value={dayChosen ? lastDay : ""}
+            onChange={(e) => {
+              setLastDay(Number(e.target.value));
+              setDayChosen(true);
+            }}
+            className={field}
+          >
+            {!dayChosen && (
+              <option value="" disabled>
+                Choose a day
+              </option>
+            )}
+            {ui.lastDays.filter((x) => x.end > v.now).map((x) => (
+              <option key={x.end} value={x.end}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </Labeled>
+      )}
+      {short.length > 0 && !over && (
+        <p role="alert" className="mt-2 text-sm text-amber-300">
+          {short.map((ch) => `${LABEL[ch]} needs ${howLong(d!.eligible[ch], v.perHour[ch])}`).join("; ")}, so not everyone would be reached by then.{ui.lastDays.length > 0 && " Choose a later day."}
+        </p>
+      )}
+      {!ready && <p className="mt-2 text-sm text-zinc-400">{over ? ui.over : !(use.email || use.kingschat) ? "Finish the setup above first." : "Count recipients first."}</p>}
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <button type="button" disabled={!ready || !!busy || v.now < v.window.start} className={btn.primary} onClick={() => setAsk("now")}>
           Send now
         </button>
-        <Labeled label="Or start on 25 December at (Lagos time)">
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={field} />
+        <Labeled label={`Or start at (${ui.lastDays.length ? "" : `on ${ui.day}, `}Lagos time)`}>
+          <input type="datetime-local" min={lagosField(v.window.start)} max={lagosField(ends - 60_000)} value={time} onChange={(e) => setTime(e.target.value)} className={field} />
         </Labeled>
         <button type="button" disabled={!ready || !!busy || at === null} className={btn.ghost} onClick={() => setAsk("later")}>
           Schedule
@@ -543,21 +694,21 @@ function Send({ v, busy, act }: Part) {
       </div>
       {ask && d && (
         <Confirm
-          title={ask === "now" ? "Send the Christmas cards now?" : `Schedule the cards for ${time} in Lagos?`}
+          title={ask === "now" ? `Send the cards now? (${ui.title})` : `Schedule the cards for ${at ? inLagos(at) : ""} in Lagos?`}
           body={
             <>
-              This sends <b className="text-white">{fmtNumber(messages)}</b> real messages: {CHANNELS.filter((ch) => use[ch]).map((ch) => `${fmtNumber(d.eligible[ch])} by ${LABEL[ch]}`).join(", ")}. Sent messages cannot be taken back.
+              This sends <b className="text-white">{fmtNumber(messages)}</b> real messages: {CHANNELS.filter((ch) => use[ch]).map((ch) => `${fmtNumber(d.eligible[ch])} by ${LABEL[ch]}`).join(", ")}. {ui.lastDays.length > 0 && <>Sending stops at the end of {inLagos(ends - 60_000)} in Lagos. </>}Sent messages cannot be taken back.
             </>
           }
           confirmLabel={ask === "now" ? "Send now" : "Schedule"}
-          typeToConfirm={v.words}
+          typeToConfirm={ui.words(messages)}
           danger
           onCancel={() => setAsk(null)}
           onConfirm={async () => {
             await act(
               "confirm",
-              { action: "confirm", channels: use, at: ask === "now" ? null : at, words: v.words, dryRunId: d.id, totals: d.eligible },
-              ask === "now" ? "Sending has started. Keep this page open to finish sooner." : "Scheduled.",
+              { action: "confirm", channels: use, at: ask === "now" ? null : at, ...(ui.lastDays.length ? { endsAt: ends } : {}), words: ui.words(messages), dryRunId: d.id, totals: d.eligible },
+              ask === "now" ? "Sending has started. It carries on if you close this page; keeping it open is faster." : "Scheduled.",
             );
             setAsk(null);
           }}
